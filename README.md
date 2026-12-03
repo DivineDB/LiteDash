@@ -1,4 +1,8 @@
-# LiteDash
+<p align="center">
+  <img src="assets/logo.jpg" alt="LiteDash Logo" width="96" />
+</p>
+
+<h1 align="center">LiteDash</h1>
 
 | Warm Wallpaper (Collapsed) | Dark Wallpaper (Timer Expanded) |
 | :---: | :---: |

@@ -10,11 +10,14 @@ New-Item -ItemType Directory -Path "$PSScriptRoot\dist" -Force | Out-Null
 
 $outExe = "$PSScriptRoot\dist\LiteDash.exe"
 $src = "$PSScriptRoot\src\Program.cs"
+$ico = "$PSScriptRoot\assets\litedash.ico"
+$iconArg = if (Test-Path $ico) { "/win32icon:$ico" } else { "" }
 
 & $csc `
     /target:winexe `
     /optimize+ `
     /platform:x64 `
+    $iconArg `
     /out:$outExe `
     /r:"$wpfDir\PresentationCore.dll" `
     /r:"$wpfDir\PresentationFramework.dll" `

@@ -1107,9 +1107,11 @@ namespace LiteDash
 
         private void SetupTray()
         {
+            Icon appIcon = SystemIcons.Application;
+            try { appIcon = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location) ?? SystemIcons.Application; } catch { }
             _trayIcon = new System.Windows.Forms.NotifyIcon
             {
-                Icon = SystemIcons.Application,
+                Icon = appIcon,
                 Visible = true,
                 Text = "LiteDash"
             };
