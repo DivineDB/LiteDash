@@ -43,6 +43,9 @@ namespace LiteDash
         public bool NoteOpen = false;
         public bool TimerOpen = false;
         public bool AppsOpen = false;
+        public bool CompactMode = false;
+        public bool ShowNetwork = true;
+        public int GlassOpacity = 85;
         public bool Use24Hour = false;
         public bool Draggable = true;
         public List<AppShortcut> Apps = new List<AppShortcut>();
@@ -65,6 +68,15 @@ namespace LiteDash
 
         [DllImport("user32.dll")]
         public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        [DllImport("user32.dll")]
+        public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+
+        public static void SendMediaKey(byte vk)
+        {
+            keybd_event(vk, 0, 0, UIntPtr.Zero);
+            keybd_event(vk, 0, 2, UIntPtr.Zero);
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         public struct MEMORYSTATUSEX
@@ -177,8 +189,19 @@ namespace LiteDash
 
         private System.Windows.Shapes.Path _noteChevron;
         private Border _noteContentWrap;
-        private TextBlock _noteDisplay;
+        private StackPanel _noteDisplayStack;
         private System.Windows.Controls.TextBox _noteEditor;
+        private StackPanel _bodySection;
+        private Border _mediaRow;
+        private TextBlock _mediaTitleText;
+        private TextBlock _netText;
+        private long _prevBytesRx = -1;
+        private long _prevBytesTx = -1;
+        private DateTime _prevNetTime = DateTime.MinValue;
+        private CheckBox _setCompactBox;
+        private CheckBox _setNetBox;
+        private Slider _setOpacitySlider;
+        private TextBlock _setOpacityLbl;
 
         private System.Windows.Shapes.Path _timerChevron;
         private Border _timerContentWrap;
@@ -335,6 +358,17 @@ namespace LiteDash
 
             topBar.Children.Add(dateRow);
             topBar.Children.Add(settingsBtn);
+            topBar.Background = new SolidColorBrush(WpfColor.FromArgb(1, 0, 0, 0));
+            topBar.MouseLeftButtonDown += (s, e) =>
+            {
+                if (e.ClickCount == 2)
+                {
+                    e.Handled = true;
+                    _settings.CompactMode = !_settings.CompactMode;
+                    ApplyCompactMode();
+                    SaveSettings();
+                }
+            };
             root.Children.Add(topBar);
 
             var clockRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 2) };
@@ -411,13 +445,32 @@ namespace LiteDash
             weatherGrid.Children.Add(weatherLeft);
             weatherGrid.Children.Add(batPanel);
             root.Children.Add(weatherGrid);
-            root.Children.Add(MakeDivider());
+
+            _bodySection = new StackPanel();
+            _bodySection.Children.Add(MakeDivider());
+
+            // Now Playing Mini-Bar (Spotify / Browser media)
+            _mediaRow = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(0, 10, 0, 2), Visibility = Visibility.Collapsed, Tag = "tile" };
+            var mediaGrid = new Grid();
+            mediaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            mediaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _mediaTitleText = new TextBlock { FontFamily = _uiFont, FontSize = 10.5, FontWeight = FontWeights.Medium, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Tag = "fgSoft" };
+            var mediaBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+            mediaBtns.Children.Add(MakeMediaBtn("‹", 0xB1));
+            mediaBtns.Children.Add(MakeMediaBtn("⏯", 0xB3));
+            mediaBtns.Children.Add(MakeMediaBtn("›", 0xB0));
+            Grid.SetColumn(_mediaTitleText, 0);
+            Grid.SetColumn(mediaBtns, 1);
+            mediaGrid.Children.Add(_mediaTitleText);
+            mediaGrid.Children.Add(mediaBtns);
+            _mediaRow.Child = mediaGrid;
+            _bodySection.Children.Add(_mediaRow);
 
             // 3. System Vitals (3 mini tiles; Disk C: tile is click-to-clean temp)
             var vitalsHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 14, 0, 10), Text = "VITALS", Tag = "hdr" };
-            root.Children.Add(vitalsHdr);
+            _bodySection.Children.Add(vitalsHdr);
 
-            var vitalsGrid = new Grid { Margin = new Thickness(0, 0, 0, 16) };
+            var vitalsGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
             for (int i = 0; i < 3; i++)
             {
                 vitalsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -434,8 +487,11 @@ namespace LiteDash
             _ssdTile.MouseLeave += (s, e) => { _ssdTile.Opacity = 1.0; if (!_isCleaning) _ssdLblText.Text = "DISK C:"; };
             _ssdTile.MouseLeftButtonDown += async (s, e) => { e.Handled = true; Focus(); await CleanTempAsync(); };
             vitalsGrid.Children.Add(_ssdTile);
-            root.Children.Add(vitalsGrid);
-            root.Children.Add(MakeDivider());
+            _bodySection.Children.Add(vitalsGrid);
+
+            _netText = new TextBlock { FontFamily = _monoFont, FontSize = 9, FontWeight = FontWeights.Medium, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 0, 12), Text = "↓ 0 KB/s   ↑ 0 KB/s", Tag = "dim", Visibility = _settings.ShowNetwork ? Visibility.Visible : Visibility.Collapsed };
+            _bodySection.Children.Add(_netText);
+            _bodySection.Children.Add(MakeDivider());
 
             // 4. Collapsible Notes
             var noteHdrGrid = new Grid { Margin = new Thickness(0, 14, 0, 0), Background = hitBrush, Cursor = System.Windows.Input.Cursors.Hand };
@@ -461,18 +517,18 @@ namespace LiteDash
                 AnimateSection(_noteContentWrap, _settings.NoteOpen ? 124 : 0);
                 UpdateChevron(_noteChevron, _settings.NoteOpen);
             };
-            root.Children.Add(noteHdrGrid);
+            _bodySection.Children.Add(noteHdrGrid);
 
             _noteContentWrap = new Border { Height = _settings.NoteOpen ? 124 : 0, ClipToBounds = true, Margin = new Thickness(0, 8, 0, 0) };
             _noteCard = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(12, 10, 12, 10), Height = 112, Cursor = System.Windows.Input.Cursors.IBeam };
             _noteCard.Tag = "tile";
             var noteInner = new Grid();
-            _noteDisplay = new TextBlock { FontFamily = _uiFont, FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
-            UpdateNoteDisplay();
+            _noteDisplayStack = new StackPanel();
+            var noteScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _noteDisplayStack };
             _noteEditor = new System.Windows.Controls.TextBox
             {
                 FontFamily = _uiFont,
-                FontSize = 12.5,
+                FontSize = 12,
                 TextWrapping = TextWrapping.Wrap,
                 AcceptsReturn = true,
                 BorderThickness = new Thickness(0),
@@ -483,7 +539,7 @@ namespace LiteDash
             {
                 e.Handled = true;
                 _noteEditor.Text = _settings.NoteText;
-                _noteDisplay.Visibility = Visibility.Collapsed;
+                _noteDisplayStack.Visibility = Visibility.Collapsed;
                 _noteEditor.Visibility = Visibility.Visible;
                 _noteCard.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(160, _panelAcc.R, _panelAcc.G, _panelAcc.B));
                 _noteEditor.Focus();
@@ -492,15 +548,15 @@ namespace LiteDash
             _noteEditor.LostFocus += (s, e) => CommitNote();
             _noteEditor.KeyDown += (s, e) =>
             {
-                if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { e.Handled = true; CommitNote(); }
-                else if (e.Key == Key.Escape) { _noteEditor.Visibility = Visibility.Collapsed; _noteDisplay.Visibility = Visibility.Visible; _noteCard.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(26, _panelFg.R, _panelFg.G, _panelFg.B)); }
+                if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; CommitNote(); }
+                else if (e.Key == Key.Escape) { _noteEditor.Visibility = Visibility.Collapsed; _noteDisplayStack.Visibility = Visibility.Visible; _noteCard.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(26, _panelFg.R, _panelFg.G, _panelFg.B)); }
             };
-            noteInner.Children.Add(_noteDisplay);
+            noteInner.Children.Add(noteScroll);
             noteInner.Children.Add(_noteEditor);
             _noteCard.Child = noteInner;
             _noteContentWrap.Child = _noteCard;
-            root.Children.Add(_noteContentWrap);
-            root.Children.Add(MakeDivider());
+            _bodySection.Children.Add(_noteContentWrap);
+            _bodySection.Children.Add(MakeDivider());
 
             // 5. Collapsible Timer
             var timerHdrGrid = new Grid { Margin = new Thickness(0, 14, 0, 0), Background = hitBrush, Cursor = System.Windows.Input.Cursors.Hand };
@@ -526,7 +582,7 @@ namespace LiteDash
                 AnimateSection(_timerContentWrap, _settings.TimerOpen ? 56 : 0);
                 UpdateChevron(_timerChevron, _settings.TimerOpen);
             };
-            root.Children.Add(timerHdrGrid);
+            _bodySection.Children.Add(timerHdrGrid);
 
             _timerContentWrap = new Border { Height = _settings.TimerOpen ? 56 : 0, ClipToBounds = true, Margin = new Thickness(0, 10, 0, 0) };
             var timerStack = new StackPanel();
@@ -564,8 +620,8 @@ namespace LiteDash
             timerStack.Children.Add(timerRow);
 
             _timerContentWrap.Child = timerStack;
-            root.Children.Add(_timerContentWrap);
-            root.Children.Add(MakeDivider());
+            _bodySection.Children.Add(_timerContentWrap);
+            _bodySection.Children.Add(MakeDivider());
 
             // 6. Collapsible Minimal App Drawer
             var appsHdrGrid = new Grid { Margin = new Thickness(0, 14, 0, 0), Background = hitBrush, Cursor = System.Windows.Input.Cursors.Hand };
@@ -589,7 +645,7 @@ namespace LiteDash
                 AnimateSection(_appsContentWrap, _settings.AppsOpen ? GetAppsTargetHeight() : 0);
                 UpdateChevron(_appsChevron, _settings.AppsOpen);
             };
-            root.Children.Add(appsHdrGrid);
+            _bodySection.Children.Add(appsHdrGrid);
 
             _appsGrid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4 };
             _appsContentWrap = new Border { Height = _settings.AppsOpen ? GetAppsTargetHeight() : 0, ClipToBounds = true, Margin = new Thickness(0, 10, 0, 0), AllowDrop = true, Child = _appsGrid };
@@ -606,7 +662,10 @@ namespace LiteDash
                 foreach (var f in files) AddAppPath(f);
             };
             RebuildAppsUI();
-            root.Children.Add(_appsContentWrap);
+            _bodySection.Children.Add(_appsContentWrap);
+            root.Children.Add(_bodySection);
+            ApplyCompactMode();
+            UpdateNoteDisplay();
 
             BuildSettingsView();
             BuildPickerView();
@@ -770,12 +829,35 @@ namespace LiteDash
             _setLocBox = MakeSettingsInput();
             _settingsRoot.Children.Add(WrapSettingsInput(_setLocBox));
 
-            _set24hBox = new CheckBox { Content = "24-hour clock", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 16, 0, 6), Tag = "fgCheck" };
+            _set24hBox = new CheckBox { Content = "24-hour clock", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 14, 0, 6), Tag = "fgCheck" };
             _setDragBox = new CheckBox { Content = "Allow dragging widget", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 4, 0, 6), Tag = "fgCheck" };
-            _setStartupBox = new CheckBox { Content = "Start with Windows", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 4, 0, 16), Tag = "fgCheck" };
+            _setNetBox = new CheckBox { Content = "Show network speed", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 4, 0, 6), Tag = "fgCheck" };
+            _setCompactBox = new CheckBox { Content = "Compact mode (double-click header)", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 4, 0, 6), Tag = "fgCheck" };
+            _setStartupBox = new CheckBox { Content = "Start with Windows", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 4, 0, 12), Tag = "fgCheck" };
             _settingsRoot.Children.Add(_set24hBox);
             _settingsRoot.Children.Add(_setDragBox);
+            _settingsRoot.Children.Add(_setNetBox);
+            _settingsRoot.Children.Add(_setCompactBox);
             _settingsRoot.Children.Add(_setStartupBox);
+
+            var opRow = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+            opRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            opRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var opHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Text = "GLASS OPACITY", Tag = "hdr" };
+            _setOpacityLbl = new TextBlock { FontFamily = _monoFont, FontSize = 9.5, Text = _settings.GlassOpacity + "%", Tag = "fgSoft" };
+            Grid.SetColumn(opHdr, 0);
+            Grid.SetColumn(_setOpacityLbl, 1);
+            opRow.Children.Add(opHdr);
+            opRow.Children.Add(_setOpacityLbl);
+            _settingsRoot.Children.Add(opRow);
+            _setOpacitySlider = new Slider { Minimum = 60, Maximum = 96, TickFrequency = 1, IsSnapToTickEnabled = true, Margin = new Thickness(0, 0, 0, 12) };
+            _setOpacitySlider.ValueChanged += (s, e) =>
+            {
+                _settings.GlassOpacity = (int)_setOpacitySlider.Value;
+                _setOpacityLbl.Text = _settings.GlassOpacity + "%";
+                ApplyTheme();
+            };
+            _settingsRoot.Children.Add(_setOpacitySlider);
             _settingsRoot.Children.Add(MakeDivider());
 
             var actionsRow = new Grid { Margin = new Thickness(0, 14, 0, 0) };
@@ -822,7 +904,10 @@ namespace LiteDash
             _setLocBox.Text = _settings.CityLabel;
             _set24hBox.IsChecked = _settings.Use24Hour;
             _setDragBox.IsChecked = _settings.Draggable;
+            _setNetBox.IsChecked = _settings.ShowNetwork;
+            _setCompactBox.IsChecked = _settings.CompactMode;
             _setStartupBox.IsChecked = IsStartupEnabled();
+            _setOpacitySlider.Value = Math.Max(60, Math.Min(96, _settings.GlassOpacity));
             _mainRoot.Visibility = Visibility.Collapsed;
             _settingsRoot.Opacity = 0;
             _settingsRoot.Visibility = Visibility.Visible;
@@ -836,6 +921,10 @@ namespace LiteDash
             if (!string.IsNullOrEmpty(newName)) _settings.UserName = newName;
             _settings.Use24Hour = _set24hBox.IsChecked == true;
             _settings.Draggable = _setDragBox.IsChecked == true;
+            _settings.ShowNetwork = _setNetBox.IsChecked == true;
+            _settings.CompactMode = _setCompactBox.IsChecked == true;
+            _netText.Visibility = _settings.ShowNetwork ? Visibility.Visible : Visibility.Collapsed;
+            ApplyCompactMode();
             SetStartup(_setStartupBox.IsChecked == true);
 
             string newLoc = (_setLocBox.Text ?? "").Trim();
@@ -900,13 +989,93 @@ namespace LiteDash
             return stack;
         }
 
+        private TextBlock MakeMediaBtn(string sym, byte vk)
+        {
+            var tb = new TextBlock { FontFamily = _uiFont, FontSize = 12, FontWeight = FontWeights.SemiBold, Text = sym, Margin = new Thickness(8, 0, 0, 0), Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
+            tb.MouseEnter += (s, e) => { tb.Opacity = 0.7; };
+            tb.MouseLeave += (s, e) => { tb.Opacity = 1.0; };
+            tb.MouseLeftButtonDown += (s, e) => { e.Handled = true; NativeMethods.SendMediaKey(vk); };
+            return tb;
+        }
+
+        private void ApplyCompactMode()
+        {
+            if (_bodySection != null)
+                _bodySection.Visibility = _settings.CompactMode ? Visibility.Collapsed : Visibility.Visible;
+        }
+
         private void UpdateNoteDisplay()
         {
-            bool empty = string.IsNullOrWhiteSpace(_settings.NoteText);
-            _noteDisplay.Text = empty ? "Click to write a note..." : _settings.NoteText;
-            _noteDisplay.Foreground = new SolidColorBrush(empty
-                ? WpfColor.FromArgb(145, _panelFg.R, _panelFg.G, _panelFg.B)
-                : _panelFg);
+            if (_noteDisplayStack == null) return;
+            _noteDisplayStack.Children.Clear();
+            if (string.IsNullOrWhiteSpace(_settings.NoteText))
+            {
+                _noteDisplayStack.Children.Add(new TextBlock
+                {
+                    FontFamily = _uiFont,
+                    FontSize = 12,
+                    Text = "Click to write a note or '[] task'...",
+                    Foreground = new SolidColorBrush(WpfColor.FromArgb(145, _panelFg.R, _panelFg.G, _panelFg.B))
+                });
+                return;
+            }
+
+            string[] lines = _settings.NoteText.Replace("\r\n", "\n").Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                int lineIdx = i;
+                string line = lines[i];
+                bool isTodo = line.StartsWith("[] ") || line.StartsWith("[ ] ") || line.StartsWith("[x] ") || line.StartsWith("[X] ");
+                if (isTodo)
+                {
+                    bool done = line.StartsWith("[x] ") || line.StartsWith("[X] ");
+                    string text = line.StartsWith("[] ") ? line.Substring(3) : line.Substring(4);
+                    var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 0, 2), Cursor = System.Windows.Input.Cursors.Hand };
+                    var box = new Border
+                    {
+                        Width = 12,
+                        Height = 12,
+                        CornerRadius = new CornerRadius(3),
+                        BorderThickness = new Thickness(1.2),
+                        BorderBrush = new SolidColorBrush(done ? _panelAcc : WpfColor.FromArgb(180, _panelFg.R, _panelFg.G, _panelFg.B)),
+                        Background = done ? new SolidColorBrush(_panelAcc) : System.Windows.Media.Brushes.Transparent,
+                        Margin = new Thickness(0, 2, 7, 0),
+                        VerticalAlignment = VerticalAlignment.Top
+                    };
+                    var txt = new TextBlock
+                    {
+                        FontFamily = _uiFont,
+                        FontSize = 12,
+                        TextWrapping = TextWrapping.Wrap,
+                        Text = text,
+                        Foreground = new SolidColorBrush(done ? WpfColor.FromArgb(140, _panelFg.R, _panelFg.G, _panelFg.B) : _panelFg)
+                    };
+                    if (done) txt.TextDecorations = TextDecorations.Strikethrough;
+                    row.Children.Add(box);
+                    row.Children.Add(txt);
+                    row.MouseLeftButtonDown += (s, e) =>
+                    {
+                        e.Handled = true;
+                        lines[lineIdx] = (done ? "[ ] " : "[x] ") + text;
+                        _settings.NoteText = string.Join("\n", lines);
+                        SaveSettings();
+                        UpdateNoteDisplay();
+                    };
+                    _noteDisplayStack.Children.Add(row);
+                }
+                else
+                {
+                    _noteDisplayStack.Children.Add(new TextBlock
+                    {
+                        FontFamily = _uiFont,
+                        FontSize = 12,
+                        TextWrapping = TextWrapping.Wrap,
+                        Text = line,
+                        Foreground = new SolidColorBrush(_panelFg),
+                        Margin = new Thickness(0, 0, 0, 2)
+                    });
+                }
+            }
         }
 
         private void CommitNote()
@@ -915,7 +1084,7 @@ namespace LiteDash
             _settings.NoteText = (_noteEditor.Text ?? "").Trim();
             UpdateNoteDisplay();
             _noteEditor.Visibility = Visibility.Collapsed;
-            _noteDisplay.Visibility = Visibility.Visible;
+            _noteDisplayStack.Visibility = Visibility.Visible;
             _noteCard.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(26, _panelFg.R, _panelFg.G, _panelFg.B));
             Keyboard.ClearFocus();
             SaveSettings();
@@ -1021,9 +1190,26 @@ namespace LiteDash
                         if (File.Exists(wav)) new System.Media.SoundPlayer(wav).Play();
                     }
                     catch { }
+                    NotifyTimerDone();
                 }
                 UpdateTimerUI();
             }
+        }
+
+        private async void NotifyTimerDone()
+        {
+            try
+            {
+                if (_trayIcon != null) _trayIcon.ShowBalloonTip(4000, "LiteDash Timer", "Time is up!", System.Windows.Forms.ToolTipIcon.Info);
+                for (int i = 0; i < 3; i++)
+                {
+                    _shell.BorderBrush = new SolidColorBrush(_panelAcc);
+                    await Task.Delay(240);
+                    ApplyTheme();
+                    await Task.Delay(240);
+                }
+            }
+            catch { }
         }
 
         private void UpdateTimerUI()
@@ -1081,6 +1267,89 @@ namespace LiteDash
             _batFill.Width = Math.Max(1, 16.0 * batPct / 100.0);
             _batFill.Fill = ac ? new SolidColorBrush(WpfColor.FromRgb(72, 215, 125)) : new SolidColorBrush(_panelFg);
             _batBolt.Visibility = ac ? Visibility.Visible : Visibility.Collapsed;
+
+            UpdateNetworkSpeed();
+            UpdateNowPlaying();
+        }
+
+        private void UpdateNetworkSpeed()
+        {
+            if (!_settings.ShowNetwork || _netText == null) return;
+            try
+            {
+                long rx = 0, tx = 0;
+                foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback) continue;
+                    var stats = ni.GetIPv4Statistics();
+                    rx += stats.BytesReceived;
+                    tx += stats.BytesSent;
+                }
+                DateTime now = DateTime.UtcNow;
+                if (_prevBytesRx >= 0 && _prevNetTime != DateTime.MinValue)
+                {
+                    double dt = Math.Max(0.5, (now - _prevNetTime).TotalSeconds);
+                    double rxRate = Math.Max(0, (rx - _prevBytesRx) / dt);
+                    double txRate = Math.Max(0, (tx - _prevBytesTx) / dt);
+                    _netText.Text = string.Format("↓ {0}   ↑ {1}", FormatRate(rxRate), FormatRate(txRate));
+                }
+                _prevBytesRx = rx;
+                _prevBytesTx = tx;
+                _prevNetTime = now;
+            }
+            catch { }
+        }
+
+        private static string FormatRate(double bytesPerSec)
+        {
+            if (bytesPerSec >= 1048576.0) return string.Format("{0:0.0} MB/s", bytesPerSec / 1048576.0);
+            return string.Format("{0:0} KB/s", bytesPerSec / 1024.0);
+        }
+
+        private void UpdateNowPlaying()
+        {
+            if (_mediaRow == null) return;
+            string found = null;
+            try
+            {
+                foreach (var p in Process.GetProcessesByName("Spotify"))
+                {
+                    string t = p.MainWindowTitle;
+                    if (!string.IsNullOrWhiteSpace(t) && t.IndexOf("Spotify", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        found = t;
+                        break;
+                    }
+                }
+                if (found == null)
+                {
+                    foreach (var name in new[] { "chrome", "brave", "msedge" })
+                    {
+                        foreach (var p in Process.GetProcessesByName(name))
+                        {
+                            string t = p.MainWindowTitle;
+                            if (!string.IsNullOrWhiteSpace(t) && (t.IndexOf("YouTube", StringComparison.OrdinalIgnoreCase) >= 0 || t.IndexOf("Spotify", StringComparison.OrdinalIgnoreCase) >= 0))
+                            {
+                                found = t.Replace(" - Google Chrome", "").Replace(" - Brave", "").Replace(" - Microsoft Edge", "").Replace(" - YouTube", "");
+                                break;
+                            }
+                        }
+                        if (found != null) break;
+                    }
+                }
+            }
+            catch { }
+
+            if (!string.IsNullOrEmpty(found))
+            {
+                _mediaTitleText.Text = "♪  " + found;
+                _mediaRow.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                _mediaRow.Visibility = Visibility.Collapsed;
+            }
         }
 
         private void CheckWallpaperPalette(bool force = false)
@@ -1147,8 +1416,12 @@ namespace LiteDash
 
         private void ApplyTheme()
         {
-            _shell.Background = new SolidColorBrush(WpfColor.FromArgb(218, _panelBg.R, _panelBg.G, _panelBg.B));
-            _shell.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(75, _panelAcc.R, _panelAcc.G, _panelAcc.B));
+            byte bgAlpha = (byte)Math.Round(255.0 * Math.Max(60, Math.Min(96, _settings.GlassOpacity)) / 100.0);
+            _shell.Background = new SolidColorBrush(WpfColor.FromArgb(bgAlpha, _panelBg.R, _panelBg.G, _panelBg.B));
+            _shell.BorderBrush = new LinearGradientBrush(
+                WpfColor.FromArgb(130, _panelAcc.R, _panelAcc.G, _panelAcc.B),
+                WpfColor.FromArgb(30, _panelFg.R, _panelFg.G, _panelFg.B),
+                45);
             _accentLine.Background = new SolidColorBrush(_panelAcc);
 
             var fgBrush = new SolidColorBrush(_panelFg);
