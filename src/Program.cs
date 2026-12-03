@@ -151,6 +151,7 @@ namespace LiteDash
 
         private TextBlock _weatherMainText;
         private TextBlock _weatherSubText;
+        private System.Windows.Controls.TextBox _cityEditor;
         private TextBlock _batPctText;
         private WpfRectangle _batFill;
         private System.Windows.Shapes.Path _batBolt;
@@ -188,6 +189,7 @@ namespace LiteDash
             _uiFont = PickFont("SF Pro Display", "Segoe UI");
             _monoFont = PickFont("Cascadia Mono", "Consolas");
 
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd("LiteDash/1.0");
             try { _cpuCounter = new PerformanceCounter("Processor", "% Processor Time", "_Total", true); _cpuCounter.NextValue(); }
             catch { _cpuCounter = null; }
 
@@ -325,9 +327,38 @@ namespace LiteDash
 
             var weatherLeft = new StackPanel();
             _weatherMainText = new TextBlock { FontFamily = _uiFont, FontSize = 14, FontWeight = FontWeights.SemiBold, Text = "Syncing..." };
-            _weatherSubText = new TextBlock { FontFamily = _uiFont, FontSize = 10, FontWeight = FontWeights.Medium, Margin = new Thickness(0, 3, 0, 0), Text = _settings.CityLabel + " | Tap to refresh" };
+            _weatherMainText.MouseLeftButtonDown += async (s, e) => { e.Handled = true; Focus(); await FetchWeatherAsync(); };
+
+            var subGrid = new Grid { Margin = new Thickness(0, 3, 0, 0) };
+            _weatherSubText = new TextBlock { FontFamily = _uiFont, FontSize = 10, FontWeight = FontWeights.Medium, Text = _settings.CityLabel + " · Tap to set location" };
+            _cityEditor = new System.Windows.Controls.TextBox
+            {
+                FontFamily = _uiFont,
+                FontSize = 10.5,
+                BorderThickness = new Thickness(0),
+                Background = System.Windows.Media.Brushes.Transparent,
+                Visibility = Visibility.Collapsed
+            };
+            subGrid.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                _cityEditor.Text = _settings.CityLabel;
+                _weatherSubText.Visibility = Visibility.Collapsed;
+                _cityEditor.Visibility = Visibility.Visible;
+                _cityEditor.Focus();
+                _cityEditor.SelectAll();
+            };
+            _cityEditor.LostFocus += async (s, e) => await CommitLocationAsync();
+            _cityEditor.KeyDown += async (s, e) =>
+            {
+                if (e.Key == Key.Enter) { e.Handled = true; await CommitLocationAsync(); }
+                else if (e.Key == Key.Escape) { _cityEditor.Visibility = Visibility.Collapsed; _weatherSubText.Visibility = Visibility.Visible; }
+            };
+            subGrid.Children.Add(_weatherSubText);
+            subGrid.Children.Add(_cityEditor);
+
             weatherLeft.Children.Add(_weatherMainText);
-            weatherLeft.Children.Add(_weatherSubText);
+            weatherLeft.Children.Add(subGrid);
             Grid.SetColumn(weatherLeft, 0);
 
             var batPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
@@ -774,6 +805,8 @@ namespace LiteDash
             _nameEditor.CaretBrush = accBrush;
             _weatherMainText.Foreground = fgBrush;
             _weatherSubText.Foreground = fgSoft;
+            _cityEditor.Foreground = fgBrush;
+            _cityEditor.CaretBrush = accBrush;
             _batPctText.Foreground = fgBrush;
             _batBolt.Fill = accBrush;
             _cpuValText.Foreground = fgBrush;
@@ -824,6 +857,66 @@ namespace LiteDash
             }
         }
 
+        private async Task CommitLocationAsync()
+        {
+            if (_cityEditor.Visibility != Visibility.Visible) return;
+            string query = (_cityEditor.Text ?? "").Trim();
+            _cityEditor.Visibility = Visibility.Collapsed;
+            _weatherSubText.Visibility = Visibility.Visible;
+            if (string.IsNullOrEmpty(query) || string.Equals(query, _settings.CityLabel, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            _weatherSubText.Text = "Searching " + query + "...";
+            try
+            {
+                var ser = new JavaScriptSerializer();
+                bool isPostal = Regex.IsMatch(query, @"^\d{4,10}$");
+                if (isPostal)
+                {
+                    string url = "https://nominatim.openstreetmap.org/search?postalcode=" + Uri.EscapeDataString(query) + "&format=json&limit=1";
+                    string json = await _http.GetStringAsync(url);
+                    var arr = ser.Deserialize<object[]>(json);
+                    if (arr != null && arr.Length > 0)
+                    {
+                        var item = arr[0] as Dictionary<string, object>;
+                        _settings.Latitude = Convert.ToDouble(item["lat"], System.Globalization.CultureInfo.InvariantCulture);
+                        _settings.Longitude = Convert.ToDouble(item["lon"], System.Globalization.CultureInfo.InvariantCulture);
+                        string disp = item.ContainsKey("display_name") ? Convert.ToString(item["display_name"]) : query;
+                        string[] parts = disp.Split(',');
+                        _settings.CityLabel = parts.Length > 1 ? parts[1].Trim() : query;
+                        SaveSettings();
+                        await FetchWeatherAsync();
+                        return;
+                    }
+                }
+                else
+                {
+                    string url = "https://geocoding-api.open-meteo.com/v1/search?name=" + Uri.EscapeDataString(query) + "&count=1&format=json";
+                    string json = await _http.GetStringAsync(url);
+                    var root = ser.Deserialize<Dictionary<string, object>>(json);
+                    if (root != null && root.ContainsKey("results"))
+                    {
+                        var arr = root["results"] as object[];
+                        if (arr != null && arr.Length > 0)
+                        {
+                            var item = arr[0] as Dictionary<string, object>;
+                            _settings.Latitude = Convert.ToDouble(item["latitude"], System.Globalization.CultureInfo.InvariantCulture);
+                            _settings.Longitude = Convert.ToDouble(item["longitude"], System.Globalization.CultureInfo.InvariantCulture);
+                            _settings.CityLabel = Convert.ToString(item["name"]);
+                            SaveSettings();
+                            await FetchWeatherAsync();
+                            return;
+                        }
+                    }
+                }
+                _weatherSubText.Text = "Location not found";
+            }
+            catch
+            {
+                _weatherSubText.Text = "Lookup failed";
+            }
+        }
+
         private async Task FetchWeatherAsync()
         {
             try
@@ -845,7 +938,7 @@ namespace LiteDash
                     Dispatcher.Invoke(() =>
                     {
                         _weatherMainText.Text = string.Format("{0}°C  {1}", temp, cond);
-                        _weatherSubText.Text = string.Format("Feels {0}°  |  Wind {1} km/h", feels, wind);
+                        _weatherSubText.Text = string.Format("{0} · Feels {1}° · Wind {2} km/h", _settings.CityLabel, feels, wind);
                     });
                 }
             }
