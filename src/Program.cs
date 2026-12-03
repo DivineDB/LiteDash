@@ -212,15 +212,6 @@ namespace LiteDash
                 NativeMethods.SetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE, ex | NativeMethods.WS_EX_TOOLWINDOW);
                 NativeMethods.SetWindowPos(hwnd, NativeMethods.HWND_BOTTOM, 0, 0, 0, 0,
                     NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
-                NativeMethods.EnableBlur(hwnd);
-                NativeMethods.ApplyRoundRegion(hwnd, (int)Math.Round(ActualWidth), (int)Math.Round(ActualHeight), 20);
-            };
-
-            SizeChanged += (s, e) =>
-            {
-                var hwnd = new WindowInteropHelper(this).Handle;
-                if (hwnd != IntPtr.Zero)
-                    NativeMethods.ApplyRoundRegion(hwnd, (int)Math.Round(ActualWidth), (int)Math.Round(ActualHeight), 20);
             };
 
             MouseLeftButtonDown += (s, e) =>
@@ -717,7 +708,7 @@ namespace LiteDash
 
         private void ApplyTheme()
         {
-            _shell.Background = new SolidColorBrush(WpfColor.FromArgb(195, _panelBg.R, _panelBg.G, _panelBg.B));
+            _shell.Background = new SolidColorBrush(WpfColor.FromArgb(218, _panelBg.R, _panelBg.G, _panelBg.B));
             _shell.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(75, _panelAcc.R, _panelAcc.G, _panelAcc.B));
             _accentLine.Background = new SolidColorBrush(_panelAcc);
 
