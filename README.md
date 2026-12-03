@@ -37,7 +37,7 @@ A lightweight, wallpaper-adaptive desktop sidebar widget for Windows 10/11 — b
 
 Grab the latest `LiteDash.exe` from [GitHub Releases](https://github.com/DivineDB/LiteDash/releases) and run it — no installer or extra runtime required.
 
-- **Wallpaper Pack:** [Download all wallpapers (`walls.zip`)](https://github.com/DivineDB/LiteDash/releases/download/v1.6.5/walls.zip)
+- **[Get my wallpaper pack!](https://github.com/DivineDB/LiteDash/releases/download/v1.6.5/walls.zip)**
 
 Settings are saved automatically to `%AppData%\LiteDash\settings.json`.
 
