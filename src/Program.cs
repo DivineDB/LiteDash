@@ -44,7 +44,6 @@ namespace LiteDash
         public bool TimerOpen = false;
         public bool AppsOpen = false;
         public bool CompactMode = false;
-        public bool ShowNetwork = true;
         public int GlassOpacity = 85;
         public bool Use24Hour = false;
         public bool Draggable = true;
@@ -194,12 +193,10 @@ namespace LiteDash
         private StackPanel _bodySection;
         private Border _mediaRow;
         private TextBlock _mediaTitleText;
-        private TextBlock _netText;
-        private long _prevBytesRx = -1;
-        private long _prevBytesTx = -1;
-        private DateTime _prevNetTime = DateTime.MinValue;
+        private Border _forecastWrap;
+        private Grid _forecastGrid;
+        private bool _forecastOpen = false;
         private CheckBox _setCompactBox;
-        private CheckBox _setNetBox;
         private Slider _setOpacitySlider;
         private TextBlock _setOpacityLbl;
 
@@ -392,8 +389,15 @@ namespace LiteDash
             weatherGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var weatherLeft = new StackPanel();
-            _weatherMainText = new TextBlock { FontFamily = _uiFont, FontSize = 14, FontWeight = FontWeights.SemiBold, Text = "Syncing..." };
-            _weatherMainText.MouseLeftButtonDown += async (s, e) => { e.Handled = true; Focus(); await FetchWeatherAsync(); };
+            _weatherMainText = new TextBlock { FontFamily = _uiFont, FontSize = 14, FontWeight = FontWeights.SemiBold, Text = "Syncing...", ToolTip = "Click for 3-day forecast" };
+            _weatherMainText.MouseLeftButtonDown += async (s, e) =>
+            {
+                e.Handled = true;
+                Focus();
+                _forecastOpen = !_forecastOpen;
+                AnimateSection(_forecastWrap, _forecastOpen ? 56 : 0, _forecastOpen);
+                await FetchWeatherAsync();
+            };
 
             var subGrid = new Grid { Margin = new Thickness(0, 3, 0, 0) };
             _weatherSubText = new TextBlock { FontFamily = _uiFont, FontSize = 10, FontWeight = FontWeights.Medium, Text = _settings.CityLabel + " · Tap to set location" };
@@ -447,6 +451,15 @@ namespace LiteDash
             weatherGrid.Children.Add(weatherLeft);
             weatherGrid.Children.Add(batPanel);
             root.Children.Add(weatherGrid);
+
+            _forecastGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            for (int i = 0; i < 3; i++)
+            {
+                _forecastGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                if (i < 2) _forecastGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+            }
+            _forecastWrap = new Border { Height = 0, Opacity = 0, ClipToBounds = true, Child = _forecastGrid };
+            root.Children.Add(_forecastWrap);
 
             _bodySection = new StackPanel();
             _bodySection.Children.Add(MakeDivider());
@@ -510,10 +523,8 @@ namespace LiteDash
             _ssdTile.MouseLeave += (s, e) => { _ssdTile.Opacity = 1.0; if (!_isCleaning) _ssdLblText.Text = "DISK C:"; };
             _ssdTile.MouseLeftButtonDown += async (s, e) => { e.Handled = true; Focus(); await CleanTempAsync(); };
             vitalsGrid.Children.Add(_ssdTile);
+            vitalsGrid.Margin = new Thickness(0, 0, 0, 16);
             _bodySection.Children.Add(vitalsGrid);
-
-            _netText = new TextBlock { FontFamily = _monoFont, FontSize = 9, FontWeight = FontWeights.Medium, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 0, 12), Text = "↓ 0 KB/s   ↑ 0 KB/s", Tag = "dim", Visibility = _settings.ShowNetwork ? Visibility.Visible : Visibility.Collapsed };
-            _bodySection.Children.Add(_netText);
             _bodySection.Children.Add(MakeDivider());
 
             // 4. Collapsible Notes
@@ -852,12 +863,10 @@ namespace LiteDash
 
             _set24hBox = new CheckBox { Content = "24-hour clock", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 14, 0, 6), Tag = "fgCheck" };
             _setDragBox = new CheckBox { Content = "Allow dragging widget", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 4, 0, 6), Tag = "fgCheck" };
-            _setNetBox = new CheckBox { Content = "Show network speed", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 4, 0, 6), Tag = "fgCheck" };
             _setCompactBox = new CheckBox { Content = "Compact mode (double-click header)", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 4, 0, 6), Tag = "fgCheck" };
             _setStartupBox = new CheckBox { Content = "Start with Windows", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 4, 0, 12), Tag = "fgCheck" };
             _settingsRoot.Children.Add(_set24hBox);
             _settingsRoot.Children.Add(_setDragBox);
-            _settingsRoot.Children.Add(_setNetBox);
             _settingsRoot.Children.Add(_setCompactBox);
             _settingsRoot.Children.Add(_setStartupBox);
 
@@ -871,7 +880,7 @@ namespace LiteDash
             opRow.Children.Add(opHdr);
             opRow.Children.Add(_setOpacityLbl);
             _settingsRoot.Children.Add(opRow);
-            _setOpacitySlider = new Slider { Minimum = 60, Maximum = 96, TickFrequency = 1, IsSnapToTickEnabled = true, Margin = new Thickness(0, 0, 0, 12) };
+            _setOpacitySlider = new Slider { Minimum = 0, Maximum = 100, TickFrequency = 1, IsSnapToTickEnabled = true, Margin = new Thickness(0, 0, 0, 12) };
             _setOpacitySlider.ValueChanged += (s, e) =>
             {
                 _settings.GlassOpacity = (int)_setOpacitySlider.Value;
@@ -935,10 +944,9 @@ namespace LiteDash
             _setLocBox.Text = _settings.CityLabel;
             _set24hBox.IsChecked = _settings.Use24Hour;
             _setDragBox.IsChecked = _settings.Draggable;
-            _setNetBox.IsChecked = _settings.ShowNetwork;
             _setCompactBox.IsChecked = _settings.CompactMode;
             _setStartupBox.IsChecked = IsStartupEnabled();
-            _setOpacitySlider.Value = Math.Max(60, Math.Min(96, _settings.GlassOpacity));
+            _setOpacitySlider.Value = Math.Max(0, Math.Min(100, _settings.GlassOpacity));
             _mainRoot.Visibility = Visibility.Collapsed;
             _settingsRoot.Visibility = Visibility.Visible;
             AnimateViewIn(_settingsRoot);
@@ -950,9 +958,7 @@ namespace LiteDash
             if (!string.IsNullOrEmpty(newName)) _settings.UserName = newName;
             _settings.Use24Hour = _set24hBox.IsChecked == true;
             _settings.Draggable = _setDragBox.IsChecked == true;
-            _settings.ShowNetwork = _setNetBox.IsChecked == true;
             _settings.CompactMode = _setCompactBox.IsChecked == true;
-            _netText.Visibility = _settings.ShowNetwork ? Visibility.Visible : Visibility.Collapsed;
             ApplyCompactMode();
             SetStartup(_setStartupBox.IsChecked == true);
 
@@ -1293,43 +1299,7 @@ namespace LiteDash
             _batFill.Fill = ac ? new SolidColorBrush(WpfColor.FromRgb(72, 215, 125)) : new SolidColorBrush(_panelFg);
             _batBolt.Visibility = ac ? Visibility.Visible : Visibility.Collapsed;
 
-            UpdateNetworkSpeed();
             UpdateNowPlaying();
-        }
-
-        private void UpdateNetworkSpeed()
-        {
-            if (!_settings.ShowNetwork || _netText == null) return;
-            try
-            {
-                long rx = 0, tx = 0;
-                foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
-                {
-                    if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
-                    if (ni.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback) continue;
-                    var stats = ni.GetIPv4Statistics();
-                    rx += stats.BytesReceived;
-                    tx += stats.BytesSent;
-                }
-                DateTime now = DateTime.UtcNow;
-                if (_prevBytesRx >= 0 && _prevNetTime != DateTime.MinValue)
-                {
-                    double dt = Math.Max(0.5, (now - _prevNetTime).TotalSeconds);
-                    double rxRate = Math.Max(0, (rx - _prevBytesRx) / dt);
-                    double txRate = Math.Max(0, (tx - _prevBytesTx) / dt);
-                    _netText.Text = string.Format("↓ {0}   ↑ {1}", FormatRate(rxRate), FormatRate(txRate));
-                }
-                _prevBytesRx = rx;
-                _prevBytesTx = tx;
-                _prevNetTime = now;
-            }
-            catch { }
-        }
-
-        private static string FormatRate(double bytesPerSec)
-        {
-            if (bytesPerSec >= 1048576.0) return string.Format("{0:0.0} MB/s", bytesPerSec / 1048576.0);
-            return string.Format("{0:0} KB/s", bytesPerSec / 1024.0);
         }
 
         private void UpdateNowPlaying()
@@ -1441,7 +1411,7 @@ namespace LiteDash
 
         private void ApplyTheme()
         {
-            byte bgAlpha = (byte)Math.Round(255.0 * Math.Max(60, Math.Min(96, _settings.GlassOpacity)) / 100.0);
+            byte bgAlpha = (byte)Math.Round(255.0 * Math.Max(0, Math.Min(100, _settings.GlassOpacity)) / 100.0);
             _shell.Background = new SolidColorBrush(WpfColor.FromArgb(bgAlpha, _panelBg.R, _panelBg.G, _panelBg.B));
             _shell.BorderBrush = new LinearGradientBrush(
                 WpfColor.FromArgb(130, _panelAcc.R, _panelAcc.G, _panelAcc.B),
@@ -1737,7 +1707,7 @@ namespace LiteDash
         {
             try
             {
-                string url = string.Format("https://api.open-meteo.com/v1/forecast?latitude={0}&longitude={1}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m",
+                string url = string.Format("https://api.open-meteo.com/v1/forecast?latitude={0}&longitude={1}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,weather_code&timezone=auto&forecast_days=4",
                     _settings.Latitude.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     _settings.Longitude.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 string json = await _http.GetStringAsync(url);
@@ -1751,10 +1721,39 @@ namespace LiteDash
                     int code = Convert.ToInt32(cur["weather_code"]);
                     int wind = (int)Math.Round(Convert.ToDouble(cur["wind_speed_10m"]));
                     string cond = WeatherLabel(code);
+
+                    var daily = root.ContainsKey("daily") ? root["daily"] as Dictionary<string, object> : null;
+                    var days = daily != null && daily.ContainsKey("time") ? daily["time"] as object[] : null;
+                    var highs = daily != null && daily.ContainsKey("temperature_2m_max") ? daily["temperature_2m_max"] as object[] : null;
+                    var lows = daily != null && daily.ContainsKey("temperature_2m_min") ? daily["temperature_2m_min"] as object[] : null;
+                    var codes = daily != null && daily.ContainsKey("weather_code") ? daily["weather_code"] as object[] : null;
+
                     Dispatcher.Invoke(() =>
                     {
                         _weatherMainText.Text = string.Format("{0}°C  {1}", temp, cond);
                         _weatherSubText.Text = string.Format("{0} · Feels {1}° · Wind {2} km/h", _settings.CityLabel, feels, wind);
+
+                        if (days != null && highs != null && lows != null && codes != null && days.Length >= 4)
+                        {
+                            _forecastGrid.Children.Clear();
+                            for (int d = 1; d <= 3; d++)
+                            {
+                                DateTime dt;
+                                string dayName = DateTime.TryParse(Convert.ToString(days[d]), out dt) ? dt.ToString("ddd").ToUpperInvariant() : ("D" + d);
+                                int hi = (int)Math.Round(Convert.ToDouble(highs[d]));
+                                int lo = (int)Math.Round(Convert.ToDouble(lows[d]));
+                                string dc = WeatherLabel(Convert.ToInt32(codes[d]));
+                                var card = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(6, 5, 6, 5), Tag = "tile" };
+                                var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+                                sp.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 8, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, Text = dayName, Tag = "hdr" });
+                                sp.Children.Add(new TextBlock { FontFamily = _monoFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 1), Text = string.Format("{0}°/{1}°", hi, lo), Tag = "fgSoft" });
+                                sp.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 7.5, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Text = dc, Tag = "dim" });
+                                card.Child = sp;
+                                Grid.SetColumn(card, (d - 1) * 2);
+                                _forecastGrid.Children.Add(card);
+                            }
+                            ApplyTheme();
+                        }
                     });
                 }
             }
