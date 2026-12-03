@@ -457,7 +457,7 @@ namespace LiteDash
             vitalsHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             vitalsHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var vitalsHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Text = "VITALS", VerticalAlignment = VerticalAlignment.Center, Tag = "hdr" };
-            _boostBtn = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Text = "Clean", Cursor = System.Windows.Input.Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Clear temporary files to boost free space", Tag = "dim" };
+            _boostBtn = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Text = "✦ Boost", Cursor = System.Windows.Input.Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, RenderTransformOrigin = new WpfPoint(0.5, 0.5), ToolTip = "Sweep temporary files to boost free space", Tag = "dim" };
             _boostBtn.MouseEnter += (s, e) => { _boostBtn.Foreground = new SolidColorBrush(_panelAcc); };
             _boostBtn.MouseLeave += (s, e) => { _boostBtn.Foreground = new SolidColorBrush(WpfColor.FromArgb(150, _panelFg.R, _panelFg.G, _panelFg.B)); };
             _boostBtn.MouseLeftButtonDown += async (s, e) => { e.Handled = true; Focus(); await CleanTempAsync(); };
@@ -1581,28 +1581,31 @@ namespace LiteDash
                 return freed;
             });
 
-            string[] frames = new[] { "Cleaning", "Cleaning.", "Cleaning..", "Cleaning..." };
-            for (int step = 0; step < 6; step++)
+            string[] frames = new[] { "✦ Sweeping.", "✦ Sweeping..", "✦ Zapping...", "✦ Tidying..." };
+            for (int step = 0; step < 4; step++)
             {
-                _boostBtn.Text = frames[step % frames.Length];
-                _ssdLblText.Text = step % 2 == 0 ? "SCANNING" : "CLEANING";
-                AnimateBar(_ssdBar, 14.0 + ((step + 1) * 7.0));
-                await Task.Delay(240);
+                _boostBtn.Text = frames[step];
+                _ssdLblText.Text = step < 2 ? "SWEEPING" : "TIDYING";
+                AnimateBar(_ssdBar, 14.0 + ((step + 1) * 10.5));
+                await Task.Delay(230);
             }
 
             long freedBytes = await cleanTask;
             double mb = freedBytes / (1024.0 * 1024.0);
-            _boostBtn.Opacity = 0;
-            _boostBtn.Text = mb >= 1.0 ? string.Format("✦ +{0:0.#} MB", mb) : "✦ All clean";
-            _boostBtn.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-            _ssdLblText.Text = mb >= 1.0 ? string.Format("+{0:0.#} MB", mb) : "CLEANED";
+            _boostBtn.Text = mb >= 1.0 ? string.Format("✦ +{0:0.#} MB!", mb) : "✦ Spotless!";
+            var popScale = new ScaleTransform(0.86, 0.86);
+            _boostBtn.RenderTransform = popScale;
+            var popEase = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.5 };
+            popScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.86, 1.0, TimeSpan.FromMilliseconds(260)) { EasingFunction = popEase });
+            popScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.86, 1.0, TimeSpan.FromMilliseconds(260)) { EasingFunction = popEase });
+            _ssdLblText.Text = mb >= 1.0 ? string.Format("+{0:0.#} MB", mb) : "SPOTLESS";
             UpdateVitals();
-            await Task.Delay(2600);
-            _boostBtn.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, 0.35, TimeSpan.FromMilliseconds(160)));
-            await Task.Delay(160);
-            _boostBtn.Text = "Clean";
+            await Task.Delay(2400);
+            _boostBtn.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, 0.35, TimeSpan.FromMilliseconds(140)));
+            await Task.Delay(140);
+            _boostBtn.Text = "✦ Boost";
             _boostBtn.Foreground = new SolidColorBrush(WpfColor.FromArgb(150, _panelFg.R, _panelFg.G, _panelFg.B));
-            _boostBtn.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(180)));
+            _boostBtn.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(160)));
             _ssdLblText.Text = "DISK C:";
             _ssdTile.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(26, _panelFg.R, _panelFg.G, _panelFg.B));
             _isCleaning = false;
