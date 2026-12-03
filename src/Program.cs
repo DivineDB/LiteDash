@@ -480,9 +480,20 @@ namespace LiteDash
             _mediaRow.Child = mediaGrid;
             _bodySection.Children.Add(_mediaRow);
 
-            // 3. System Vitals (clean minimal header)
-            var vitalsHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 14, 0, 10), Text = "VITALS", Tag = "hdr" };
-            _bodySection.Children.Add(vitalsHdr);
+            // 3. System Vitals + minimal borderless Clean action
+            var vitalsHdrGrid = new Grid { Margin = new Thickness(0, 14, 0, 10) };
+            vitalsHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            vitalsHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var vitalsHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Text = "VITALS", VerticalAlignment = VerticalAlignment.Center, Tag = "hdr" };
+            _boostBtn = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Text = "Clean", Cursor = System.Windows.Input.Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Clear temporary files to boost free space", Tag = "dim" };
+            _boostBtn.MouseEnter += (s, e) => { _boostBtn.Foreground = new SolidColorBrush(_panelAcc); };
+            _boostBtn.MouseLeave += (s, e) => { _boostBtn.Foreground = new SolidColorBrush(WpfColor.FromArgb(150, _panelFg.R, _panelFg.G, _panelFg.B)); };
+            _boostBtn.MouseLeftButtonDown += async (s, e) => { e.Handled = true; Focus(); await CleanTempAsync(); };
+            Grid.SetColumn(vitalsHdr, 0);
+            Grid.SetColumn(_boostBtn, 1);
+            vitalsHdrGrid.Children.Add(vitalsHdr);
+            vitalsHdrGrid.Children.Add(_boostBtn);
+            _bodySection.Children.Add(vitalsHdrGrid);
 
             var vitalsGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
             for (int i = 0; i < 3; i++)
@@ -871,12 +882,7 @@ namespace LiteDash
             var actionsRow = new Grid { Margin = new Thickness(0, 14, 0, 0) };
             actionsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             actionsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            actionsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            _boostBtn = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.SemiBold, Text = "Clean Temp", Cursor = System.Windows.Input.Cursors.Hand };
-            _boostBtn.MouseEnter += (s, e) => { _boostBtn.Opacity = 0.75; };
-            _boostBtn.MouseLeave += (s, e) => { _boostBtn.Opacity = 1.0; };
-            _boostBtn.MouseLeftButtonDown += async (s, e) => { e.Handled = true; await CleanTempAsync(); };
-            var resetPos = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.Medium, Text = "Reset Pos", Margin = new Thickness(0, 0, 14, 0), Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
+            var resetPos = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.Medium, Text = "Reset Position", Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
             resetPos.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
@@ -886,12 +892,10 @@ namespace LiteDash
                 _settings.WindowTop = Top;
                 SaveSettings();
             };
-            var quitApp = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.SemiBold, Text = "Quit", Cursor = System.Windows.Input.Cursors.Hand, Tag = "dim" };
+            var quitApp = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.SemiBold, Text = "Quit LiteDash", Cursor = System.Windows.Input.Cursors.Hand, Tag = "dim" };
             quitApp.MouseLeftButtonDown += (s, e) => { e.Handled = true; if (_trayIcon != null) _trayIcon.Visible = false; System.Windows.Application.Current.Shutdown(); };
-            Grid.SetColumn(_boostBtn, 0);
-            Grid.SetColumn(resetPos, 1);
-            Grid.SetColumn(quitApp, 2);
-            actionsRow.Children.Add(_boostBtn);
+            Grid.SetColumn(resetPos, 0);
+            Grid.SetColumn(quitApp, 1);
             actionsRow.Children.Add(resetPos);
             actionsRow.Children.Add(quitApp);
             _settingsRoot.Children.Add(actionsRow);
@@ -1449,7 +1453,6 @@ namespace LiteDash
             _secEditor.Foreground = fgBrush;
             _secEditor.CaretBrush = accBrush;
             _btnStart.Foreground = accBrush;
-            _boostBtn.Foreground = accBrush;
             _noteChevron.Stroke = fgBrush;
             _timerChevron.Stroke = fgBrush;
             _appsChevron.Stroke = fgBrush;
@@ -1592,12 +1595,11 @@ namespace LiteDash
             });
 
             double mb = freedBytes / (1024.0 * 1024.0);
-            string msg = mb >= 1.0 ? string.Format("+{0:0.#} MB freed", mb) : "Cleaned";
-            _boostBtn.Text = msg;
+            _boostBtn.Text = mb >= 1.0 ? string.Format("+{0:0.#} MB", mb) : "Cleaned";
             _ssdLblText.Text = mb >= 1.0 ? string.Format("+{0:0.#} MB", mb) : "CLEANED";
             UpdateVitals();
             await Task.Delay(2600);
-            _boostBtn.Text = "Clean Temp";
+            _boostBtn.Text = "Clean";
             _ssdLblText.Text = "DISK C:";
             _isCleaning = false;
         }
