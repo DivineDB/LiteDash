@@ -734,18 +734,37 @@ namespace LiteDash
             _pickerRoot.Children.Add(hdrGrid);
             _pickerRoot.Children.Add(MakeDivider());
 
+            var searchGrid = new Grid();
+            var searchHint = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, Text = "Search apps...", VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Tag = "dim" };
             _pickerSearch = MakeSettingsInput();
-            _pickerSearch.TextChanged += (s, e) => RenderPickerList(_pickerSearch.Text);
-            var searchWrap = WrapSettingsInput(_pickerSearch);
-            searchWrap.Margin = new Thickness(0, 10, 0, 4);
+            _pickerSearch.TextChanged += (s, e) =>
+            {
+                searchHint.Visibility = string.IsNullOrEmpty(_pickerSearch.Text) ? Visibility.Visible : Visibility.Collapsed;
+                RenderPickerList(_pickerSearch.Text);
+            };
+            searchGrid.Children.Add(searchHint);
+            searchGrid.Children.Add(_pickerSearch);
+            var searchWrap = WrapSettingsInput(searchGrid);
+            searchWrap.Margin = new Thickness(0, 10, 0, 6);
             _pickerRoot.Children.Add(searchWrap);
 
-            _pickerList = new StackPanel { Margin = new Thickness(0, 4, 0, 8) };
-            var scroll = new ScrollViewer { MaxHeight = 250, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _pickerList };
+            _pickerList = new StackPanel { Margin = new Thickness(0, 2, 0, 8) };
+            var scroll = new ScrollViewer { MaxHeight = 250, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, PanningMode = PanningMode.VerticalOnly, Content = _pickerList };
             _pickerRoot.Children.Add(scroll);
             _pickerRoot.Children.Add(MakeDivider());
 
-            var browseBtn = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.SemiBold, Text = "Browse .exe or shortcut...", Margin = new Thickness(0, 12, 0, 0), Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
+            var browseBtn = new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(10, 7, 10, 7),
+                Margin = new Thickness(0, 10, 0, 0),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Tag = "accPill",
+                Child = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.SemiBold, Text = "Browse .exe or shortcut...", Tag = "accText" }
+            };
+            browseBtn.MouseEnter += (s, e) => { browseBtn.Opacity = 0.8; };
+            browseBtn.MouseLeave += (s, e) => { browseBtn.Opacity = 1.0; };
             browseBtn.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
@@ -793,8 +812,8 @@ namespace LiteDash
             _pickerSearch.Text = "";
             RenderPickerList("");
 
-            ApplyTheme();
             SwitchView(_mainRoot, _pickerRoot);
+            ApplyTheme();
             _pickerSearch.Focus();
         }
 
@@ -802,23 +821,36 @@ namespace LiteDash
         {
             _pickerList.Children.Clear();
             string q = (filter ?? "").Trim();
+            var rowFg = new SolidColorBrush(WpfColor.FromArgb(225, _panelFg.R, _panelFg.G, _panelFg.B));
+            var rowHoverBg = new SolidColorBrush(WpfColor.FromArgb(26, _panelFg.R, _panelFg.G, _panelFg.B));
+            var rowIdleBg = new SolidColorBrush(WpfColor.FromArgb(1, 0, 0, 0));
             foreach (var kv in _allShortcuts)
             {
                 if (!string.IsNullOrEmpty(q) && kv.Key.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 string appName = kv.Key;
                 string appPath = kv.Value;
-                var row = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 4), Cursor = System.Windows.Input.Cursors.Hand, Tag = "tile" };
+                var row = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 2), Background = rowIdleBg, Cursor = System.Windows.Input.Cursors.Hand };
                 var sp = new StackPanel { Orientation = Orientation.Horizontal };
                 var ico = ExtractAppIcon(appPath);
-                if (ico != null) sp.Children.Add(new System.Windows.Controls.Image { Source = ico, Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0) });
-                sp.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 11.5, Text = appName, VerticalAlignment = VerticalAlignment.Center, Tag = "fgSoft" });
+                if (ico != null) sp.Children.Add(new System.Windows.Controls.Image { Source = ico, Width = 16, Height = 16, Margin = new Thickness(0, 0, 9, 0) });
+                sp.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 11.5, Text = appName, Foreground = rowFg, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Tag = "fgSoft" });
                 row.Child = sp;
-                row.MouseEnter += (s, e) => { row.Opacity = 0.8; };
-                row.MouseLeave += (s, e) => { row.Opacity = 1.0; };
+                row.MouseEnter += (s, e) => { row.Background = rowHoverBg; };
+                row.MouseLeave += (s, e) => { row.Background = rowIdleBg; };
                 row.MouseLeftButtonDown += (s, e) => { e.Handled = true; AddAppPath(appPath); ClosePickerView(); };
                 _pickerList.Children.Add(row);
             }
-            ApplyTheme();
+            if (_pickerList.Children.Count == 0)
+            {
+                _pickerList.Children.Add(new TextBlock
+                {
+                    FontFamily = _uiFont,
+                    FontSize = 11,
+                    Text = "No matching apps",
+                    Foreground = new SolidColorBrush(WpfColor.FromArgb(145, _panelFg.R, _panelFg.G, _panelFg.B)),
+                    Margin = new Thickness(6, 10, 6, 10)
+                });
+            }
         }
 
         private void ClosePickerView()
@@ -830,7 +862,7 @@ namespace LiteDash
         {
             if (string.IsNullOrWhiteSpace(filePath)) return;
             string name = System.IO.Path.GetFileNameWithoutExtension(filePath);
-            if (name.Length > 10) name = name.Substring(0, 10);
+            if (name.Length > 24) name = name.Substring(0, 24);
             _settings.Apps.Add(new AppShortcut { Name = name, Path = filePath });
             SaveSettings();
             RebuildAppsUI();
@@ -939,9 +971,9 @@ namespace LiteDash
             };
         }
 
-        private static Border WrapSettingsInput(System.Windows.Controls.TextBox box)
+        private static Border WrapSettingsInput(UIElement child)
         {
-            return new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(10, 7, 10, 7), Tag = "tile", Child = box };
+            return new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(10, 7, 10, 7), Tag = "tile", Child = child };
         }
 
         private ToggleSwitch MakeToggleRow(string label, Thickness margin)
