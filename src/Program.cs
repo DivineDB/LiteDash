@@ -189,8 +189,9 @@ namespace LiteDash
         private ScaleTransform _compactTimerScale;
         private Border _ssdTile;
 
-        private System.Windows.Shapes.Path _noteChevron;
+        private System.Windows.Shapes.Path _noteChevron, _noteEditIcon;
         private Border _noteContentWrap;
+        private ScrollViewer _noteScroll;
         private StackPanel _noteDisplayStack;
         private System.Windows.Controls.TextBox _noteEditor;
         private StackPanel _bodySection;
@@ -506,12 +507,44 @@ namespace LiteDash
             var noteHdrGrid = new Grid { Margin = new Thickness(0, 12, 0, 0), Background = hitBrush, Cursor = System.Windows.Input.Cursors.Hand };
             noteHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             noteHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            noteHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var noteHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Text = "NOTES", VerticalAlignment = VerticalAlignment.Center };
             noteHdr.Tag = "hdr";
+
+            var noteEditBtn = new Border { Background = hitBrush, Padding = new Thickness(6, 2, 8, 2), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Edit notes", VerticalAlignment = VerticalAlignment.Center };
+            _noteEditIcon = new System.Windows.Shapes.Path
+            {
+                Width = 11,
+                Height = 11,
+                Stretch = Stretch.Uniform,
+                StrokeThickness = 1.4,
+                Tag = "accStroke",
+                Data = Geometry.Parse("M 11,2.5 L 13.5,5 L 5,13.5 L 2,14 L 2.5,11 Z M 9.5,4 L 12,6.5")
+            };
+            noteEditBtn.Child = _noteEditIcon;
+            noteEditBtn.MouseEnter += (s, e) => { _noteEditIcon.Stroke = new SolidColorBrush(_panelAcc); };
+            noteEditBtn.MouseLeave += (s, e) =>
+            {
+                if (_noteEditor != null && _noteEditor.Visibility == Visibility.Visible)
+                    _noteEditIcon.Stroke = new SolidColorBrush(_panelAcc);
+                else
+                    _noteEditIcon.Stroke = new SolidColorBrush(WpfColor.FromArgb(215, _panelFg.R, _panelFg.G, _panelFg.B));
+            };
+            noteEditBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                if (_noteEditor.Visibility == Visibility.Visible)
+                    CommitNote();
+                else
+                    BeginEditNote();
+            };
+
             _noteChevron = MakeChevron(_settings.NoteOpen);
             Grid.SetColumn(noteHdr, 0);
-            Grid.SetColumn(_noteChevron, 1);
+            Grid.SetColumn(noteEditBtn, 1);
+            Grid.SetColumn(_noteChevron, 2);
             noteHdrGrid.Children.Add(noteHdr);
+            noteHdrGrid.Children.Add(noteEditBtn);
             noteHdrGrid.Children.Add(_noteChevron);
             noteHdrGrid.MouseEnter += (s, e) => { noteHdrGrid.Opacity = 0.75; };
             noteHdrGrid.MouseLeave += (s, e) => { noteHdrGrid.Opacity = 1.0; };
@@ -533,7 +566,7 @@ namespace LiteDash
             _noteCard.Tag = "tile";
             var noteInner = new Grid();
             _noteDisplayStack = new StackPanel();
-            var noteScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _noteDisplayStack };
+            _noteScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, PanningMode = PanningMode.VerticalOnly, Content = _noteDisplayStack };
             _noteEditor = new System.Windows.Controls.TextBox
             {
                 FontFamily = _uiFont,
@@ -547,20 +580,22 @@ namespace LiteDash
             _noteCard.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
-                _noteEditor.Text = _settings.NoteText;
-                _noteDisplayStack.Visibility = Visibility.Collapsed;
-                _noteEditor.Visibility = Visibility.Visible;
-                _noteCard.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(160, _panelAcc.R, _panelAcc.G, _panelAcc.B));
-                _noteEditor.Focus();
-                _noteEditor.CaretIndex = _noteEditor.Text.Length;
+                BeginEditNote();
             };
             _noteEditor.LostFocus += (s, e) => CommitNote();
             _noteEditor.KeyDown += (s, e) =>
             {
                 if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; CommitNote(); }
-                else if (e.Key == Key.Escape) { _noteEditor.Visibility = Visibility.Collapsed; _noteDisplayStack.Visibility = Visibility.Visible; _noteCard.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(26, _panelFg.R, _panelFg.G, _panelFg.B)); }
+                else if (e.Key == Key.Escape)
+                {
+                    _noteEditor.Visibility = Visibility.Collapsed;
+                    _noteScroll.Visibility = Visibility.Visible;
+                    _noteDisplayStack.Visibility = Visibility.Visible;
+                    _noteCard.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(26, _panelFg.R, _panelFg.G, _panelFg.B));
+                    if (_noteEditIcon != null) _noteEditIcon.Stroke = new SolidColorBrush(WpfColor.FromArgb(215, _panelFg.R, _panelFg.G, _panelFg.B));
+                }
             };
-            noteInner.Children.Add(noteScroll);
+            noteInner.Children.Add(_noteScroll);
             noteInner.Children.Add(_noteEditor);
             _noteCard.Child = noteInner;
             _noteContentWrap.Child = _noteCard;
@@ -1327,14 +1362,40 @@ namespace LiteDash
             }
         }
 
+        private void BeginEditNote()
+        {
+            if (!_settings.NoteOpen)
+            {
+                _settings.NoteOpen = true;
+                SaveSettings();
+                AnimateSection(_noteContentWrap, 92, true);
+                UpdateChevron(_noteChevron, true);
+            }
+            _noteEditor.Text = _settings.NoteText ?? "";
+            _noteScroll.Visibility = Visibility.Collapsed;
+            _noteDisplayStack.Visibility = Visibility.Collapsed;
+            _noteEditor.Visibility = Visibility.Visible;
+            _noteCard.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(160, _panelAcc.R, _panelAcc.G, _panelAcc.B));
+            if (_noteEditIcon != null) _noteEditIcon.Stroke = new SolidColorBrush(_panelAcc);
+            Activate();
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _noteEditor.Focus();
+                Keyboard.Focus(_noteEditor);
+                _noteEditor.CaretIndex = _noteEditor.Text.Length;
+            }), System.Windows.Threading.DispatcherPriority.Input);
+        }
+
         private void CommitNote()
         {
             if (_noteEditor.Visibility != Visibility.Visible) return;
             _settings.NoteText = (_noteEditor.Text ?? "").Trim();
             UpdateNoteDisplay();
             _noteEditor.Visibility = Visibility.Collapsed;
+            _noteScroll.Visibility = Visibility.Visible;
             _noteDisplayStack.Visibility = Visibility.Visible;
             _noteCard.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(26, _panelFg.R, _panelFg.G, _panelFg.B));
+            if (_noteEditIcon != null) _noteEditIcon.Stroke = new SolidColorBrush(WpfColor.FromArgb(215, _panelFg.R, _panelFg.G, _panelFg.B));
             Keyboard.ClearFocus();
             SaveSettings();
         }
