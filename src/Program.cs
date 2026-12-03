@@ -91,6 +91,19 @@ namespace LiteDash
         }
 
         [DllImport("user32.dll")]
+        public static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
+
+        [DllImport("gdi32.dll")]
+        public static extern IntPtr CreateRoundRectRgn(int nLeftRect, int nTopRect, int nRightRect, int nBottomRect, int nWidthEllipse, int nHeightEllipse);
+
+        public static void ApplyRoundRegion(IntPtr hwnd, int width, int height, int radius)
+        {
+            if (width <= 0 || height <= 0) return;
+            IntPtr rgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
+            SetWindowRgn(hwnd, rgn, true);
+        }
+
+        [DllImport("user32.dll")]
         public static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
 
         public static void EnableBlur(IntPtr hwnd)
@@ -200,6 +213,14 @@ namespace LiteDash
                 NativeMethods.SetWindowPos(hwnd, NativeMethods.HWND_BOTTOM, 0, 0, 0, 0,
                     NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
                 NativeMethods.EnableBlur(hwnd);
+                NativeMethods.ApplyRoundRegion(hwnd, (int)Math.Round(ActualWidth), (int)Math.Round(ActualHeight), 20);
+            };
+
+            SizeChanged += (s, e) =>
+            {
+                var hwnd = new WindowInteropHelper(this).Handle;
+                if (hwnd != IntPtr.Zero)
+                    NativeMethods.ApplyRoundRegion(hwnd, (int)Math.Round(ActualWidth), (int)Math.Round(ActualHeight), 20);
             };
 
             MouseLeftButtonDown += (s, e) =>
@@ -274,7 +295,8 @@ namespace LiteDash
             root.Children.Add(MakeDivider());
 
             // 2. Weather + Battery
-            var weatherGrid = new Grid { Margin = new Thickness(0, 14, 0, 14), Cursor = System.Windows.Input.Cursors.Hand };
+            var hitBrush = new SolidColorBrush(WpfColor.FromArgb(1, 0, 0, 0));
+            var weatherGrid = new Grid { Margin = new Thickness(0, 14, 0, 14), Background = hitBrush, Cursor = System.Windows.Input.Cursors.Hand };
             weatherGrid.MouseLeftButtonUp += async (s, e) => { e.Handled = true; await FetchWeatherAsync(); };
             weatherGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             weatherGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -327,7 +349,7 @@ namespace LiteDash
             root.Children.Add(MakeDivider());
 
             // 4. Collapsible Notes
-            var noteHdrGrid = new Grid { Margin = new Thickness(0, 14, 0, 0), Cursor = System.Windows.Input.Cursors.Hand };
+            var noteHdrGrid = new Grid { Margin = new Thickness(0, 14, 0, 0), Background = hitBrush, Cursor = System.Windows.Input.Cursors.Hand };
             noteHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             noteHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var noteHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Text = "NOTES", VerticalAlignment = VerticalAlignment.Center };
@@ -385,7 +407,7 @@ namespace LiteDash
             root.Children.Add(MakeDivider());
 
             // 5. Collapsible Timer
-            var timerHdrGrid = new Grid { Margin = new Thickness(0, 14, 0, 0), Cursor = System.Windows.Input.Cursors.Hand };
+            var timerHdrGrid = new Grid { Margin = new Thickness(0, 14, 0, 0), Background = hitBrush, Cursor = System.Windows.Input.Cursors.Hand };
             timerHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             timerHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var timerHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Text = "TIMER", VerticalAlignment = VerticalAlignment.Center };
@@ -571,7 +593,7 @@ namespace LiteDash
         {
             DateTime now = DateTime.Now;
             _dateText.Text = now.ToString("dddd, MMM dd").ToUpperInvariant();
-            _timeText.Text = now.ToString("hh:mm");
+            _timeText.Text = now.ToString("hh':'mm");
             _ampmText.Text = now.ToString("tt");
             string greet = now.Hour < 12 ? "Good morning, " : (now.Hour < 17 ? "Good afternoon, " : "Good evening, ");
             _greetingText.Text = greet + _settings.UserName;
@@ -857,6 +879,7 @@ namespace LiteDash
         [STAThread]
         public static void Main()
         {
+            System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072 | (System.Net.SecurityProtocolType)768;
             string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LiteDash");
             string path = System.IO.Path.Combine(dir, "settings.json");
             AppSettings settings = new AppSettings();
