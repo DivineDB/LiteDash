@@ -183,6 +183,8 @@ namespace LiteDash
         private TextBlock _cpuSubText, _ramSubText, _ssdSubText;
         private Border _cpuFill, _ramFill, _ssdFill;
         private ScaleTransform _cpuScale, _ramScale, _ssdScale;
+        private Border _compactTimerTrack, _compactTimerFill;
+        private ScaleTransform _compactTimerScale;
         private Border _ssdTile;
 
         private System.Windows.Shapes.Path _noteChevron;
@@ -696,6 +698,28 @@ namespace LiteDash
             shellGrid.Children.Add(_grainRect);
             shellGrid.Children.Add(outer);
 
+            _compactTimerScale = new ScaleTransform(1, 1);
+            _compactTimerFill = new Border
+            {
+                Height = 2.5,
+                CornerRadius = new CornerRadius(1.25),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                RenderTransformOrigin = new WpfPoint(0, 0.5),
+                RenderTransform = _compactTimerScale
+            };
+            _compactTimerTrack = new Border
+            {
+                Height = 2.5,
+                Margin = new Thickness(-12, -24, -12, 0),
+                VerticalAlignment = VerticalAlignment.Top,
+                CornerRadius = new CornerRadius(1.25),
+                IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed,
+                Tag = "track",
+                Child = _compactTimerFill
+            };
+            shellGrid.Children.Add(_compactTimerTrack);
+
             _shell.Child = shellGrid;
             Content = _shell;
             UpdateTimerUI();
@@ -1147,6 +1171,7 @@ namespace LiteDash
 
         private void ApplyCompactMode(bool animate = true)
         {
+            UpdateCompactTimerBar();
             if (_bodyWrap == null || _bodySection == null) return;
             _compactAnimToken++;
             int token = _compactAnimToken;
@@ -1452,6 +1477,19 @@ namespace LiteDash
             if (_hrDisplay.Parent is FrameworkElement) ((FrameworkElement)_hrDisplay.Parent).Cursor = segCursor;
             if (_minDisplay.Parent is FrameworkElement) ((FrameworkElement)_minDisplay.Parent).Cursor = segCursor;
             if (_secDisplay.Parent is FrameworkElement) ((FrameworkElement)_secDisplay.Parent).Cursor = segCursor;
+            UpdateCompactTimerBar();
+        }
+
+        private void UpdateCompactTimerBar()
+        {
+            if (_compactTimerTrack == null || _compactTimerFill == null || _compactTimerScale == null) return;
+            bool show = _settings.CompactMode && _timerRunning && _timerTotal > 0;
+            _compactTimerTrack.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (!show) return;
+
+            double frac = Math.Max(0.0, Math.Min(1.0, (double)_timerSeconds / _timerTotal));
+            _compactTimerFill.Background = new SolidColorBrush(_panelAcc);
+            _compactTimerScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(frac, TimeSpan.FromMilliseconds(900)));
         }
 
         private void UpdateVitals()
@@ -1613,6 +1651,7 @@ namespace LiteDash
             _timerChevron.Stroke = fgBrush;
             _appsChevron.Stroke = fgBrush;
             if (_opFill != null) _opFill.Background = accBrush;
+            if (_compactTimerFill != null) _compactTimerFill.Background = accBrush;
             SetToggleState(_set24hToggle, _set24hToggle != null && _set24hToggle.IsChecked, false);
             SetToggleState(_setDragToggle, _setDragToggle != null && _setDragToggle.IsChecked, false);
             SetToggleState(_setCompactToggle, _setCompactToggle != null && _setCompactToggle.IsChecked, false);
