@@ -171,9 +171,6 @@ namespace LiteDash
         private StackPanel _settingsRoot;
         private System.Windows.Controls.TextBox _setNameBox;
         private System.Windows.Controls.TextBox _setLocBox;
-        private CheckBox _set24hBox;
-        private CheckBox _setDragBox;
-        private CheckBox _setStartupBox;
         private System.Windows.Shapes.Path _settingsIcon;
 
         private TextBlock _weatherMainText;
@@ -195,9 +192,25 @@ namespace LiteDash
         private Border _forecastWrap;
         private Grid _forecastGrid;
         private bool _forecastOpen = false;
-        private CheckBox _setCompactBox;
-        private Slider _setOpacitySlider;
+        private ToggleSwitch _set24hToggle;
+        private ToggleSwitch _setDragToggle;
+        private ToggleSwitch _setCompactToggle;
+        private ToggleSwitch _setStartupToggle;
+        private Border _opTrack;
+        private Border _opFill;
+        private Border _opThumb;
+        private bool _opDragging = false;
         private TextBlock _setOpacityLbl;
+        private WpfRectangle _grainRect;
+
+        private class ToggleSwitch
+        {
+            public Grid Root;
+            public Border Track;
+            public Border Knob;
+            public TranslateTransform KnobTrans;
+            public bool IsChecked;
+        }
 
         private System.Windows.Shapes.Path _timerChevron;
         private Border _timerContentWrap;
@@ -668,9 +681,40 @@ namespace LiteDash
             outer.Children.Add(_mainRoot);
             outer.Children.Add(_settingsRoot);
             outer.Children.Add(_pickerRoot);
-            _shell.Child = outer;
+
+            var shellGrid = new Grid();
+            _grainRect = new WpfRectangle
+            {
+                RadiusX = 20,
+                RadiusY = 20,
+                Fill = CreateGrainBrush(),
+                Opacity = 0.04,
+                IsHitTestVisible = false,
+                Margin = new Thickness(-24, -24, -24, -22)
+            };
+            shellGrid.Children.Add(_grainRect);
+            shellGrid.Children.Add(outer);
+
+            _shell.Child = shellGrid;
             Content = _shell;
             UpdateTimerUI();
+        }
+
+        private static ImageBrush CreateGrainBrush()
+        {
+            const int size = 64;
+            byte[] pixels = new byte[size * size * 4];
+            var rng = new Random(42);
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                byte v = (byte)rng.Next(0, 256);
+                pixels[i] = v;
+                pixels[i + 1] = v;
+                pixels[i + 2] = v;
+                pixels[i + 3] = 255;
+            }
+            var bmp = System.Windows.Media.Imaging.BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, pixels, size * 4);
+            return new ImageBrush(bmp) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, size, size), ViewportUnits = BrushMappingMode.Absolute };
         }
 
         private void BuildPickerView()
@@ -748,10 +792,8 @@ namespace LiteDash
             _pickerSearch.Text = "";
             RenderPickerList("");
 
-            _mainRoot.Visibility = Visibility.Collapsed;
-            _pickerRoot.Visibility = Visibility.Visible;
             ApplyTheme();
-            AnimateViewIn(_pickerRoot);
+            SwitchView(_mainRoot, _pickerRoot);
             _pickerSearch.Focus();
         }
 
@@ -780,9 +822,7 @@ namespace LiteDash
 
         private void ClosePickerView()
         {
-            _pickerRoot.Visibility = Visibility.Collapsed;
-            _mainRoot.Visibility = Visibility.Visible;
-            AnimateViewIn(_mainRoot);
+            SwitchView(_pickerRoot, _mainRoot);
         }
 
         private void AddAppPath(string filePath)
@@ -832,16 +872,16 @@ namespace LiteDash
             };
             _settingsRoot.Children.Add(WrapSettingsInput(_setLocBox));
 
-            _set24hBox = new CheckBox { Content = "24-hour clock", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 14, 0, 6), Tag = "fgCheck" };
-            _setDragBox = new CheckBox { Content = "Allow dragging widget", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 4, 0, 6), Tag = "fgCheck" };
-            _setCompactBox = new CheckBox { Content = "Compact mode (double-click header)", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 4, 0, 6), Tag = "fgCheck" };
-            _setStartupBox = new CheckBox { Content = "Start with Windows", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 4, 0, 12), Tag = "fgCheck" };
-            _settingsRoot.Children.Add(_set24hBox);
-            _settingsRoot.Children.Add(_setDragBox);
-            _settingsRoot.Children.Add(_setCompactBox);
-            _settingsRoot.Children.Add(_setStartupBox);
+            _set24hToggle = MakeToggleRow("24-hour clock", new Thickness(0, 14, 0, 6));
+            _setDragToggle = MakeToggleRow("Allow dragging widget", new Thickness(0, 4, 0, 6));
+            _setCompactToggle = MakeToggleRow("Compact mode (double-click header)", new Thickness(0, 4, 0, 6));
+            _setStartupToggle = MakeToggleRow("Start with Windows", new Thickness(0, 4, 0, 12));
+            _settingsRoot.Children.Add(_set24hToggle.Root);
+            _settingsRoot.Children.Add(_setDragToggle.Root);
+            _settingsRoot.Children.Add(_setCompactToggle.Root);
+            _settingsRoot.Children.Add(_setStartupToggle.Root);
 
-            var opRow = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+            var opRow = new Grid { Margin = new Thickness(0, 4, 0, 8) };
             opRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             opRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var opHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Text = "GLASS OPACITY", Tag = "hdr" };
@@ -851,14 +891,18 @@ namespace LiteDash
             opRow.Children.Add(opHdr);
             opRow.Children.Add(_setOpacityLbl);
             _settingsRoot.Children.Add(opRow);
-            _setOpacitySlider = new Slider { Minimum = 0, Maximum = 100, TickFrequency = 1, IsSnapToTickEnabled = true, Margin = new Thickness(0, 0, 0, 12) };
-            _setOpacitySlider.ValueChanged += (s, e) =>
-            {
-                _settings.GlassOpacity = (int)_setOpacitySlider.Value;
-                _setOpacityLbl.Text = _settings.GlassOpacity + "%";
-                ApplyTheme();
-            };
-            _settingsRoot.Children.Add(_setOpacitySlider);
+
+            var sliderHost = new Grid { Height = 20, Margin = new Thickness(0, 0, 0, 12), Background = new SolidColorBrush(WpfColor.FromArgb(1, 0, 0, 0)), Cursor = System.Windows.Input.Cursors.Hand };
+            _opTrack = new Border { Height = 4, CornerRadius = new CornerRadius(2), VerticalAlignment = VerticalAlignment.Center, Tag = "track" };
+            _opFill = new Border { Height = 4, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            _opThumb = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Background = System.Windows.Media.Brushes.White };
+            sliderHost.Children.Add(_opTrack);
+            sliderHost.Children.Add(_opFill);
+            sliderHost.Children.Add(_opThumb);
+            sliderHost.MouseLeftButtonDown += (s, e) => { e.Handled = true; _opDragging = true; sliderHost.CaptureMouse(); UpdateOpacityFromPoint(e.GetPosition(sliderHost).X, sliderHost.ActualWidth); };
+            sliderHost.MouseMove += (s, e) => { if (_opDragging) UpdateOpacityFromPoint(e.GetPosition(sliderHost).X, sliderHost.ActualWidth); };
+            sliderHost.MouseLeftButtonUp += (s, e) => { if (_opDragging) { _opDragging = false; sliderHost.ReleaseMouseCapture(); } };
+            _settingsRoot.Children.Add(sliderHost);
             _settingsRoot.Children.Add(MakeDivider());
 
             var actionsRow = new Grid { Margin = new Thickness(0, 14, 0, 0) };
@@ -899,21 +943,93 @@ namespace LiteDash
             return new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(10, 7, 10, 7), Tag = "tile", Child = box };
         }
 
+        private ToggleSwitch MakeToggleRow(string label, Thickness margin)
+        {
+            var row = new Grid { Margin = margin, Background = new SolidColorBrush(WpfColor.FromArgb(1, 0, 0, 0)), Cursor = System.Windows.Input.Cursors.Hand };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var lbl = new TextBlock { FontFamily = _uiFont, FontSize = 12, Text = label, VerticalAlignment = VerticalAlignment.Center, Tag = "fgSoft" };
+            var track = new Border { Width = 34, Height = 18, CornerRadius = new CornerRadius(9), VerticalAlignment = VerticalAlignment.Center };
+            var trans = new TranslateTransform(0, 0);
+            var knob = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = System.Windows.Media.Brushes.White, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0), RenderTransform = trans };
+            track.Child = knob;
+            Grid.SetColumn(lbl, 0);
+            Grid.SetColumn(track, 1);
+            row.Children.Add(lbl);
+            row.Children.Add(track);
+            var ts = new ToggleSwitch { Root = row, Track = track, Knob = knob, KnobTrans = trans };
+            row.MouseLeftButtonDown += (s, e) => { e.Handled = true; SetToggleState(ts, !ts.IsChecked, true); };
+            return ts;
+        }
+
+        private void SetToggleState(ToggleSwitch ts, bool val, bool animate)
+        {
+            if (ts == null) return;
+            ts.IsChecked = val;
+            double targetX = val ? 16 : 0;
+            if (animate)
+                ts.KnobTrans.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            else
+            {
+                ts.KnobTrans.BeginAnimation(TranslateTransform.XProperty, null);
+                ts.KnobTrans.X = targetX;
+            }
+            ts.Track.Background = val
+                ? new SolidColorBrush(_panelAcc)
+                : new SolidColorBrush(WpfColor.FromArgb(40, _panelFg.R, _panelFg.G, _panelFg.B));
+        }
+
+        private void UpdateOpacityFromPoint(double x, double width)
+        {
+            double w = width > 10 ? width : 250;
+            double pct = Math.Max(0, Math.Min(100, Math.Round(100.0 * x / w)));
+            _settings.GlassOpacity = (int)pct;
+            _setOpacityLbl.Text = _settings.GlassOpacity + "%";
+            UpdateOpacitySliderUI();
+            ApplyTheme();
+        }
+
+        private void UpdateOpacitySliderUI()
+        {
+            if (_opFill == null || _opThumb == null) return;
+            double w = 250.0;
+            double pct = Math.Max(0, Math.Min(100, _settings.GlassOpacity)) / 100.0;
+            _opFill.Width = Math.Max(0, w * pct);
+            _opThumb.Margin = new Thickness(Math.Max(0, (w - 14) * pct), 0, 0, 0);
+        }
+
+        private void SwitchView(UIElement fromView, UIElement toView)
+        {
+            double fromH = ActualHeight;
+            fromView.Visibility = Visibility.Collapsed;
+            toView.Visibility = Visibility.Visible;
+            toView.Measure(new System.Windows.Size(252, double.PositiveInfinity));
+            double toH = Math.Max(120, toView.DesiredSize.Height + 48);
+
+            if (fromH > 40 && Math.Abs(toH - fromH) > 2)
+            {
+                SizeToContent = SizeToContent.Manual;
+                Height = fromH;
+                var hAnim = new DoubleAnimation(fromH, toH, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+                hAnim.Completed += (s, e) => { SizeToContent = SizeToContent.Height; };
+                BeginAnimation(FrameworkElement.HeightProperty, hAnim);
+            }
+            AnimateViewIn(toView);
+        }
+
         private static void AnimateViewIn(UIElement view)
         {
-            var tt = new TranslateTransform(0, 10);
+            var tt = new TranslateTransform(0, 8);
             view.RenderTransform = tt;
             view.Opacity = 0;
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             view.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
-            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
         }
 
         private void CancelSettingsView()
         {
-            _settingsRoot.Visibility = Visibility.Collapsed;
-            _mainRoot.Visibility = Visibility.Visible;
-            AnimateViewIn(_mainRoot);
+            SwitchView(_settingsRoot, _mainRoot);
             Keyboard.ClearFocus();
             Focus();
         }
@@ -922,30 +1038,27 @@ namespace LiteDash
         {
             _setNameBox.Text = _settings.UserName;
             _setLocBox.Text = _settings.CityLabel;
-            _set24hBox.IsChecked = _settings.Use24Hour;
-            _setDragBox.IsChecked = _settings.Draggable;
-            _setCompactBox.IsChecked = _settings.CompactMode;
-            _setStartupBox.IsChecked = IsStartupEnabled();
-            _setOpacitySlider.Value = Math.Max(0, Math.Min(100, _settings.GlassOpacity));
-            _mainRoot.Visibility = Visibility.Collapsed;
-            _settingsRoot.Visibility = Visibility.Visible;
-            AnimateViewIn(_settingsRoot);
+            SetToggleState(_set24hToggle, _settings.Use24Hour, false);
+            SetToggleState(_setDragToggle, _settings.Draggable, false);
+            SetToggleState(_setCompactToggle, _settings.CompactMode, false);
+            SetToggleState(_setStartupToggle, IsStartupEnabled(), false);
+            _setOpacityLbl.Text = _settings.GlassOpacity + "%";
+            UpdateOpacitySliderUI();
+            SwitchView(_mainRoot, _settingsRoot);
         }
 
         private async Task SaveSettingsViewAsync()
         {
             string newName = (_setNameBox.Text ?? "").Trim();
             if (!string.IsNullOrEmpty(newName)) _settings.UserName = newName;
-            _settings.Use24Hour = _set24hBox.IsChecked == true;
-            _settings.Draggable = _setDragBox.IsChecked == true;
-            _settings.CompactMode = _setCompactBox.IsChecked == true;
+            _settings.Use24Hour = _set24hToggle.IsChecked;
+            _settings.Draggable = _setDragToggle.IsChecked;
+            _settings.CompactMode = _setCompactToggle.IsChecked;
             ApplyCompactMode();
-            SetStartup(_setStartupBox.IsChecked == true);
+            SetStartup(_setStartupToggle.IsChecked);
 
             string newLoc = (_setLocBox.Text ?? "").Trim();
-            _settingsRoot.Visibility = Visibility.Collapsed;
-            _mainRoot.Visibility = Visibility.Visible;
-            AnimateViewIn(_mainRoot);
+            SwitchView(_settingsRoot, _mainRoot);
             Keyboard.ClearFocus();
             Focus();
             SaveSettings();
@@ -1442,6 +1555,11 @@ namespace LiteDash
             _noteChevron.Stroke = fgBrush;
             _timerChevron.Stroke = fgBrush;
             _appsChevron.Stroke = fgBrush;
+            if (_opFill != null) _opFill.Background = accBrush;
+            SetToggleState(_set24hToggle, _set24hToggle != null && _set24hToggle.IsChecked, false);
+            SetToggleState(_setDragToggle, _setDragToggle != null && _setDragToggle.IsChecked, false);
+            SetToggleState(_setCompactToggle, _setCompactToggle != null && _setCompactToggle.IsChecked, false);
+            SetToggleState(_setStartupToggle, _setStartupToggle != null && _setStartupToggle.IsChecked, false);
 
             ApplyTaggedBrushes(_shell, fgBrush, fgSoft, fgDim, divBrush, tileBg, tileBorder, trackBg);
         }
