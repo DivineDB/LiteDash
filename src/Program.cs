@@ -183,7 +183,9 @@ namespace LiteDash
         private TextBlock _cpuSubText, _ramSubText, _ssdSubText;
         private Border _cpuFill, _ramFill, _ssdFill;
         private ScaleTransform _cpuScale, _ramScale, _ssdScale;
+        private StackPanel _compactTimerWrap;
         private Border _compactTimerTrack, _compactTimerFill;
+        private TextBlock _compactTimerText;
         private ScaleTransform _compactTimerScale;
         private Border _ssdTile;
 
@@ -678,6 +680,47 @@ namespace LiteDash
             ApplyCompactMode(false);
             UpdateNoteDisplay();
 
+            _compactTimerWrap = new StackPanel { Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Click to expand timer" };
+            _compactTimerWrap.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                _settings.CompactMode = false;
+                _settings.TimerOpen = true;
+                ApplyCompactMode();
+                AnimateSection(_timerContentWrap, 56, true);
+                UpdateChevron(_timerChevron, true);
+                SaveSettings();
+            };
+            var compactTimerHdr = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+            compactTimerHdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            compactTimerHdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var compactTimerLbl = new TextBlock { FontFamily = _uiFont, FontSize = 8, FontWeight = FontWeights.Bold, Text = "TIMER", VerticalAlignment = VerticalAlignment.Center, Tag = "dim" };
+            _compactTimerText = new TextBlock { FontFamily = _monoFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Text = "00:00", VerticalAlignment = VerticalAlignment.Center, Tag = "accText" };
+            Grid.SetColumn(compactTimerLbl, 0);
+            Grid.SetColumn(_compactTimerText, 1);
+            compactTimerHdr.Children.Add(compactTimerLbl);
+            compactTimerHdr.Children.Add(_compactTimerText);
+
+            _compactTimerScale = new ScaleTransform(1, 1);
+            _compactTimerFill = new Border
+            {
+                Height = 2,
+                CornerRadius = new CornerRadius(1),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                RenderTransformOrigin = new WpfPoint(0, 0.5),
+                RenderTransform = _compactTimerScale
+            };
+            _compactTimerTrack = new Border
+            {
+                Height = 2,
+                CornerRadius = new CornerRadius(1),
+                Tag = "track",
+                Child = _compactTimerFill
+            };
+            _compactTimerWrap.Children.Add(compactTimerHdr);
+            _compactTimerWrap.Children.Add(_compactTimerTrack);
+            root.Children.Add(_compactTimerWrap);
+
             BuildSettingsView();
             BuildPickerView();
             var outer = new Grid();
@@ -697,28 +740,6 @@ namespace LiteDash
             };
             shellGrid.Children.Add(_grainRect);
             shellGrid.Children.Add(outer);
-
-            _compactTimerScale = new ScaleTransform(1, 1);
-            _compactTimerFill = new Border
-            {
-                Height = 2,
-                CornerRadius = new CornerRadius(1),
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                RenderTransformOrigin = new WpfPoint(0, 0.5),
-                RenderTransform = _compactTimerScale
-            };
-            _compactTimerTrack = new Border
-            {
-                Height = 2,
-                Margin = new Thickness(-4, 0, -4, -19),
-                VerticalAlignment = VerticalAlignment.Bottom,
-                CornerRadius = new CornerRadius(1),
-                IsHitTestVisible = false,
-                Visibility = Visibility.Collapsed,
-                Tag = "track",
-                Child = _compactTimerFill
-            };
-            shellGrid.Children.Add(_compactTimerTrack);
 
             _shell.Child = shellGrid;
             Content = _shell;
@@ -1482,10 +1503,19 @@ namespace LiteDash
 
         private void UpdateCompactTimerBar()
         {
-            if (_compactTimerTrack == null || _compactTimerFill == null || _compactTimerScale == null) return;
+            if (_compactTimerWrap == null || _compactTimerFill == null || _compactTimerScale == null) return;
             bool show = _settings.CompactMode && _timerRunning && _timerTotal > 0;
-            _compactTimerTrack.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            _compactTimerWrap.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             if (!show) return;
+
+            int h = _timerSeconds / 3600;
+            int m = (_timerSeconds % 3600) / 60;
+            int s = _timerSeconds % 60;
+            if (_compactTimerText != null)
+            {
+                _compactTimerText.Text = h > 0 ? string.Format("{0:D2}:{1:D2}:{2:D2}", h, m, s) : string.Format("{0:D2}:{1:D2}", m, s);
+                _compactTimerText.Foreground = new SolidColorBrush(_panelAcc);
+            }
 
             double frac = Math.Max(0.0, Math.Min(1.0, (double)_timerSeconds / _timerTotal));
             _compactTimerFill.Background = new SolidColorBrush(WpfColor.FromArgb(185, _panelAcc.R, _panelAcc.G, _panelAcc.B));
