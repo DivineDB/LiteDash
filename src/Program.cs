@@ -180,7 +180,8 @@ namespace LiteDash
         private System.Windows.Shapes.Path _batBolt;
 
         private TextBlock _cpuValText, _ramValText, _ssdValText, _ssdLblText;
-        private Border _cpuBar, _ramBar, _ssdBar, _ssdTile;
+        private System.Windows.Shapes.Path _cpuArc, _ramArc, _ssdArc;
+        private Border _ssdTile;
 
         private System.Windows.Shapes.Path _noteChevron;
         private Border _noteContentWrap;
@@ -469,9 +470,9 @@ namespace LiteDash
             }
 
             TextBlock cpuLbl, ramLbl;
-            vitalsGrid.Children.Add(MakeVitalTile("CPU", out _cpuValText, out cpuLbl, out _cpuBar, 0));
-            vitalsGrid.Children.Add(MakeVitalTile("MEMORY", out _ramValText, out ramLbl, out _ramBar, 2));
-            _ssdTile = MakeVitalTile("DISK C:", out _ssdValText, out _ssdLblText, out _ssdBar, 4);
+            vitalsGrid.Children.Add(MakeVitalRing("CPU", out _cpuValText, out cpuLbl, out _cpuArc, 0));
+            vitalsGrid.Children.Add(MakeVitalRing("MEMORY", out _ramValText, out ramLbl, out _ramArc, 2));
+            _ssdTile = MakeVitalRing("DISK C:", out _ssdValText, out _ssdLblText, out _ssdArc, 4);
             _ssdTile.Cursor = System.Windows.Input.Cursors.Hand;
             _ssdTile.ToolTip = "Click to clean temp files";
             _ssdTile.MouseEnter += (s, e) => { _ssdTile.Opacity = 0.82; if (!_isCleaning) _ssdLblText.Text = "CLEAN TEMP"; };
@@ -589,17 +590,18 @@ namespace LiteDash
             Grid.SetColumn(digitsPanel, 0);
 
             var btnRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 10) };
-            _btnStart = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "Start", Margin = new Thickness(0, 0, 12, 0), Cursor = System.Windows.Input.Cursors.Hand };
-            _btnStart.MouseEnter += (s, e) => { _btnStart.Opacity = 0.75; };
-            _btnStart.MouseLeave += (s, e) => { _btnStart.Opacity = 1.0; };
-            _btnStart.MouseLeftButtonDown += (s, e) => { e.Handled = true; CommitAllTimerParts(); Keyboard.ClearFocus(); Focus(); _timerRunning = !_timerRunning; UpdateTimerUI(); };
-            _btnPlus = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "+1m", Margin = new Thickness(0, 0, 12, 0), Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
+            _btnStart = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.SemiBold, Text = "Start", Cursor = System.Windows.Input.Cursors.Hand };
+            var startPill = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(9, 3, 9, 3), Margin = new Thickness(0, 0, 10, 0), Cursor = System.Windows.Input.Cursors.Hand, Tag = "accPill", Child = _btnStart };
+            startPill.MouseEnter += (s, e) => { startPill.Opacity = 0.8; };
+            startPill.MouseLeave += (s, e) => { startPill.Opacity = 1.0; };
+            startPill.MouseLeftButtonDown += (s, e) => { e.Handled = true; CommitAllTimerParts(); Keyboard.ClearFocus(); Focus(); _timerRunning = !_timerRunning; UpdateTimerUI(); };
+            _btnPlus = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.SemiBold, Text = "+1m", Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
             _btnPlus.MouseLeftButtonDown += (s, e) => { e.Handled = true; if (_timerRunning) return; CommitAllTimerParts(); Keyboard.ClearFocus(); Focus(); _timerSeconds += 60; _timerTotal = _timerSeconds; UpdateTimerUI(); };
-            _btnReset = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "Reset", Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
+            _btnReset = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.SemiBold, Text = "Reset", VerticalAlignment = VerticalAlignment.Center, Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
             _btnReset.MouseEnter += (s, e) => { _btnReset.Opacity = 0.75; };
             _btnReset.MouseLeave += (s, e) => { _btnReset.Opacity = 1.0; };
             _btnReset.MouseLeftButtonDown += (s, e) => { e.Handled = true; CommitAllTimerParts(); Keyboard.ClearFocus(); Focus(); _timerRunning = false; _timerSeconds = _timerTotal; UpdateTimerUI(); };
-            btnRow.Children.Add(_btnStart);
+            btnRow.Children.Add(startPill);
             btnRow.Children.Add(_btnPlus);
             btnRow.Children.Add(_btnReset);
             Grid.SetColumn(btnRow, 2);
@@ -1218,21 +1220,54 @@ namespace LiteDash
             UpdateTimerUI();
         }
 
-        private Border MakeVitalTile(string title, out TextBlock valText, out TextBlock lblText, out Border fillBar, int col)
+        private Border MakeVitalRing(string title, out TextBlock valText, out TextBlock lblText, out System.Windows.Shapes.Path arcPath, int col)
         {
-            var card = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(10, 12, 10, 10), Tag = "tile" };
-            var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
-            valText = new TextBlock { FontFamily = _monoFont, FontSize = 16, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Text = "--%" };
-            lblText = new TextBlock { FontFamily = _uiFont, FontSize = 9, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 8), Text = title, Tag = "fgSoft" };
-            var track = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Tag = "track" };
-            fillBar = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left, Width = 10 };
-            track.Child = fillBar;
-            stack.Children.Add(valText);
+            var card = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(4, 6, 4, 6), Background = new SolidColorBrush(WpfColor.FromArgb(1, 0, 0, 0)) };
+            var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            var ringHost = new Grid { Width = 48, Height = 48, HorizontalAlignment = HorizontalAlignment.Center };
+            var trackRing = new Ellipse { Width = 46, Height = 46, StrokeThickness = 3.2, Tag = "ringTrack" };
+            arcPath = new System.Windows.Shapes.Path
+            {
+                Width = 48,
+                Height = 48,
+                StrokeThickness = 3.2,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                Tag = "ringArc"
+            };
+            valText = new TextBlock { FontFamily = _monoFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Text = "--%" };
+            ringHost.Children.Add(trackRing);
+            ringHost.Children.Add(arcPath);
+            ringHost.Children.Add(valText);
+
+            lblText = new TextBlock { FontFamily = _uiFont, FontSize = 8.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0), Text = title, Tag = "fgSoft" };
+            stack.Children.Add(ringHost);
             stack.Children.Add(lblText);
-            stack.Children.Add(track);
             card.Child = stack;
             Grid.SetColumn(card, col);
             return card;
+        }
+
+        private static void SetRingPercent(System.Windows.Shapes.Path arc, double pct)
+        {
+            if (arc == null) return;
+            pct = Math.Max(1, Math.Min(99.9, pct));
+            double angle = 2.0 * Math.PI * (pct / 100.0);
+            double r = 21.5;
+            double cx = 24.0, cy = 24.0;
+            double startX = cx, startY = cy - r;
+            double endX = cx + r * Math.Sin(angle);
+            double endY = cy - r * Math.Cos(angle);
+            bool largeArc = pct > 50.0;
+
+            var geom = new StreamGeometry();
+            using (var ctx = geom.Open())
+            {
+                ctx.BeginFigure(new WpfPoint(startX, startY), false, false);
+                ctx.ArcTo(new WpfPoint(endX, endY), new System.Windows.Size(r, r), 0, largeArc, SweepDirection.Clockwise, true, false);
+            }
+            geom.Freeze();
+            arc.Data = geom;
         }
 
         private static Border MakeDivider()
@@ -1322,23 +1357,17 @@ namespace LiteDash
             if (_secDisplay.Parent is FrameworkElement) ((FrameworkElement)_secDisplay.Parent).Cursor = segCursor;
         }
 
-        private static void AnimateBar(Border bar, double toWidth)
-        {
-            var anim = new DoubleAnimation(Math.Max(2, toWidth), TimeSpan.FromMilliseconds(280)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
-            bar.BeginAnimation(FrameworkElement.WidthProperty, anim);
-        }
-
         private void UpdateVitals()
         {
             int cpu = _cpuCounter != null ? (int)Math.Round(_cpuCounter.NextValue()) : 0;
             cpu = Math.Max(0, Math.Min(100, cpu));
             _cpuValText.Text = cpu + "%";
-            AnimateBar(_cpuBar, 56.0 * cpu / 100.0);
+            SetRingPercent(_cpuArc, cpu);
 
             var mem = new NativeMethods.MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf(typeof(NativeMethods.MEMORYSTATUSEX)) };
             int ram = NativeMethods.GlobalMemoryStatusEx(ref mem) ? (int)mem.dwMemoryLoad : 0;
             _ramValText.Text = ram + "%";
-            AnimateBar(_ramBar, 56.0 * ram / 100.0);
+            SetRingPercent(_ramArc, ram);
 
             try
             {
@@ -1349,7 +1378,7 @@ namespace LiteDash
                 double totalGb = drive.TotalSize / (1024.0 * 1024.0 * 1024.0);
                 _ssdValText.Text = usedPct + "%";
                 _ssdTile.ToolTip = string.Format("{0:0.0} GB free of {1:0.0} GB — Click to clean temp", freeGb, totalGb);
-                AnimateBar(_ssdBar, 56.0 * usedPct / 100.0);
+                SetRingPercent(_ssdArc, usedPct);
             }
             catch { }
 
@@ -1458,9 +1487,6 @@ namespace LiteDash
             _cpuValText.Foreground = fgBrush;
             _ramValText.Foreground = fgBrush;
             _ssdValText.Foreground = fgBrush;
-            _cpuBar.Background = accBrush;
-            _ramBar.Background = accBrush;
-            _ssdBar.Background = accBrush;
             UpdateNoteDisplay();
             _noteEditor.Foreground = fgBrush;
             _noteEditor.CaretBrush = accBrush;
@@ -1483,7 +1509,7 @@ namespace LiteDash
             SetToggleState(_setCompactToggle, _setCompactToggle != null && _setCompactToggle.IsChecked, false);
             SetToggleState(_setStartupToggle, _setStartupToggle != null && _setStartupToggle.IsChecked, false);
 
-            ApplyTaggedBrushes(_shell, fgBrush, fgSoft, fgDim, divBrush, tileBg, tileBorder, trackBg);
+            ApplyTaggedBrushes(_shell, fgBrush, fgSoft, fgDim, accBrush, divBrush, tileBg, tileBorder, trackBg);
         }
 
         private double GetAppsTargetHeight()
@@ -1630,10 +1656,7 @@ namespace LiteDash
             _boostBtn.Text = "✦ Boosting...";
             _boostBtn.BeginAnimation(UIElement.OpacityProperty, pulse);
             _ssdLblText.Text = "BOOSTING";
-            _ssdBar.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(2, 56, TimeSpan.FromMilliseconds(1200))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
-            });
+            SetRingPercent(_ssdArc, 99);
 
             await Task.Delay(1300);
             long freedBytes = await cleanTask;
@@ -1661,7 +1684,7 @@ namespace LiteDash
             _isCleaning = false;
         }
 
-        private static void ApplyTaggedBrushes(DependencyObject parent, WpfBrush fg, WpfBrush fgSoft, WpfBrush fgDim, WpfBrush div, WpfBrush tileBg, WpfBrush tileBorder, WpfBrush trackBg)
+        private static void ApplyTaggedBrushes(DependencyObject parent, WpfBrush fg, WpfBrush fgSoft, WpfBrush fgDim, WpfBrush acc, WpfBrush div, WpfBrush tileBg, WpfBrush tileBorder, WpfBrush trackBg)
         {
             int count = VisualTreeHelper.GetChildrenCount(parent);
             for (int i = 0; i < count; i++)
@@ -1681,8 +1704,11 @@ namespace LiteDash
                     else if (tag == "fgBorder" && fe is Border) ((Border)fe).BorderBrush = fgSoft;
                     else if (tag == "fgFill" && fe is Border) ((Border)fe).Background = fgSoft;
                     else if (tag == "accStroke" && fe is System.Windows.Shapes.Path) ((System.Windows.Shapes.Path)fe).Stroke = fgSoft;
+                    else if (tag == "ringTrack" && fe is Ellipse) ((Ellipse)fe).Stroke = trackBg;
+                    else if (tag == "ringArc" && fe is System.Windows.Shapes.Path) ((System.Windows.Shapes.Path)fe).Stroke = acc;
+                    else if (tag == "accPill" && fe is Border) ((Border)fe).Background = new SolidColorBrush(WpfColor.FromArgb(40, ((SolidColorBrush)acc).Color.R, ((SolidColorBrush)acc).Color.G, ((SolidColorBrush)acc).Color.B));
                 }
-                ApplyTaggedBrushes(child, fg, fgSoft, fgDim, div, tileBg, tileBorder, trackBg);
+                ApplyTaggedBrushes(child, fg, fgSoft, fgDim, acc, div, tileBg, tileBorder, trackBg);
             }
         }
 
@@ -1780,7 +1806,8 @@ namespace LiteDash
                                 int hi = (int)Math.Round(Convert.ToDouble(highs[d]));
                                 int lo = (int)Math.Round(Convert.ToDouble(lows[d]));
                                 int wCode = Convert.ToInt32(codes[d]);
-                                var card = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(6, 6, 6, 6), Tag = "tile" };
+                                var card = new Border { Padding = new Thickness(4, 6, 4, 6) };
+                                card.Background = System.Windows.Media.Brushes.Transparent;
                                 var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
                                 sp.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 8, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, Text = dayName, Tag = "hdr" });
                                 sp.Children.Add(new System.Windows.Shapes.Path
@@ -1794,7 +1821,7 @@ namespace LiteDash
                                     Data = Geometry.Parse(WeatherIconPath(wCode)),
                                     Tag = "accStroke"
                                 });
-                                sp.Children.Add(new TextBlock { FontFamily = _monoFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Text = string.Format("{0}°/{1}°", hi, lo), Tag = "fgSoft" });
+                                sp.Children.Add(new TextBlock { FontFamily = _monoFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Text = string.Format("{0}° / {1}°", hi, lo), Tag = "fgSoft" });
                                 card.Child = sp;
                                 Grid.SetColumn(card, (d - 1) * 2);
                                 _forecastGrid.Children.Add(card);
