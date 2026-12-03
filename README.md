@@ -1,5 +1,7 @@
 # LiteDash
 
+![LiteDash Preview](assets/preview.jpg)
+
 A lightweight, wallpaper-adaptive desktop sidebar widget for Windows 10/11 — built as a single standalone `.exe` (**40 KB**, **~120 MB RAM**) with zero external runtime dependencies.
 
 ## Features
