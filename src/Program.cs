@@ -1,0 +1,874 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Net.Http;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using WpfBrush = System.Windows.Media.Brush;
+using WpfColor = System.Windows.Media.Color;
+using WpfFontFamily = System.Windows.Media.FontFamily;
+using WpfPoint = System.Windows.Point;
+using WpfRectangle = System.Windows.Shapes.Rectangle;
+
+namespace LiteDash
+{
+    public class AppSettings
+    {
+        public string UserName = Environment.UserName;
+        public string CityLabel = "Gwalior";
+        public double Latitude = 26.2183;
+        public double Longitude = 78.1828;
+        public string NoteText = "MOMENTUM";
+        public double WindowLeft = -1;
+        public double WindowTop = 48;
+        public bool NoteOpen = false;
+        public bool TimerOpen = false;
+    }
+
+    internal static class NativeMethods
+    {
+        public const int GWL_EXSTYLE = -20;
+        public const int WS_EX_TOOLWINDOW = 0x00000080;
+        public static readonly IntPtr HWND_BOTTOM = new IntPtr(1);
+        public const uint SWP_NOSIZE = 0x0001;
+        public const uint SWP_NOMOVE = 0x0002;
+        public const uint SWP_NOACTIVATE = 0x0010;
+
+        [DllImport("user32.dll")]
+        public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll")]
+        public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+        [DllImport("user32.dll")]
+        public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MEMORYSTATUSEX
+        {
+            public uint dwLength;
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys;
+            public ulong ullAvailPhys;
+            public ulong ullTotalPageFile;
+            public ulong ullAvailPageFile;
+            public ulong ullTotalVirtual;
+            public ulong ullAvailVirtual;
+            public ulong ullAvailExtendedVirtual;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct AccentPolicy
+        {
+            public int AccentState;
+            public int AccentFlags;
+            public int GradientColor;
+            public int AnimationId;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct WindowCompositionAttributeData
+        {
+            public int Attribute;
+            public IntPtr Data;
+            public int SizeOfData;
+        }
+
+        [DllImport("user32.dll")]
+        public static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
+
+        public static void EnableBlur(IntPtr hwnd)
+        {
+            var accent = new AccentPolicy { AccentState = 3, AccentFlags = 2, GradientColor = 0 };
+            int size = Marshal.SizeOf(accent);
+            IntPtr ptr = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(accent, ptr, false);
+                var data = new WindowCompositionAttributeData
+                {
+                    Attribute = 19,
+                    Data = ptr,
+                    SizeOfData = size
+                };
+                SetWindowCompositionAttribute(hwnd, ref data);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(ptr);
+            }
+        }
+    }
+
+    public class LiteDashWindow : Window
+    {
+        private readonly AppSettings _settings;
+        private readonly string _settingsPath;
+        private readonly HttpClient _http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
+        private readonly PerformanceCounter _cpuCounter;
+        private readonly DispatcherTimer _tickTimer;
+        private readonly DispatcherTimer _vitalsTimer;
+        private readonly DispatcherTimer _wallpaperTimer;
+        private readonly DispatcherTimer _weatherTimer;
+
+        private Border _shell;
+        private Border _accentLine;
+        private TextBlock _dateText;
+        private TextBlock _timeText;
+        private TextBlock _ampmText;
+        private TextBlock _greetingText;
+
+        private TextBlock _weatherMainText;
+        private TextBlock _weatherSubText;
+        private TextBlock _batPctText;
+        private WpfRectangle _batFill;
+        private System.Windows.Shapes.Path _batBolt;
+
+        private TextBlock _cpuValText, _ramValText, _ssdValText;
+        private Border _cpuBar, _ramBar, _ssdBar;
+
+        private System.Windows.Shapes.Path _noteChevron;
+        private Border _noteContentWrap;
+        private TextBlock _noteDisplay;
+        private System.Windows.Controls.TextBox _noteEditor;
+
+        private System.Windows.Shapes.Path _timerChevron;
+        private Border _timerContentWrap;
+        private TextBlock _hrDisplay, _minDisplay, _secDisplay;
+        private System.Windows.Controls.TextBox _hrEditor, _minEditor, _secEditor;
+        private TextBlock _btnStart;
+        private Border _timerProgressFill;
+
+        private int _timerSeconds = 300;
+        private int _timerTotal = 300;
+        private bool _timerRunning = false;
+        private DateTime _lastWallpaperWrite = DateTime.MinValue;
+        private WpfColor _panelBg = WpfColor.FromRgb(18, 22, 28);
+        private WpfColor _panelFg = WpfColor.FromRgb(245, 248, 252);
+        private WpfColor _panelAcc = WpfColor.FromRgb(120, 190, 255);
+
+        private System.Windows.Forms.NotifyIcon _trayIcon;
+        private readonly WpfFontFamily _uiFont;
+        private readonly WpfFontFamily _monoFont;
+
+        public LiteDashWindow(AppSettings settings, string settingsPath)
+        {
+            _settings = settings;
+            _settingsPath = settingsPath;
+            _uiFont = PickFont("SF Pro Display", "Segoe UI");
+            _monoFont = PickFont("Cascadia Mono", "Consolas");
+
+            try { _cpuCounter = new PerformanceCounter("Processor", "% Processor Time", "_Total", true); _cpuCounter.NextValue(); }
+            catch { _cpuCounter = null; }
+
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = System.Windows.Media.Brushes.Transparent;
+            Width = 300;
+            SizeToContent = SizeToContent.Height;
+            ShowInTaskbar = false;
+            ResizeMode = ResizeMode.NoResize;
+
+            double workW = SystemParameters.WorkArea.Width;
+            Left = _settings.WindowLeft >= 0 ? _settings.WindowLeft : Math.Max(16, workW - 322);
+            Top = _settings.WindowTop >= 0 ? _settings.WindowTop : 48;
+
+            BuildUI();
+            SetupTray();
+
+            SourceInitialized += (s, e) =>
+            {
+                var hwnd = new WindowInteropHelper(this).Handle;
+                int ex = NativeMethods.GetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE);
+                NativeMethods.SetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE, ex | NativeMethods.WS_EX_TOOLWINDOW);
+                NativeMethods.SetWindowPos(hwnd, NativeMethods.HWND_BOTTOM, 0, 0, 0, 0,
+                    NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+                NativeMethods.EnableBlur(hwnd);
+            };
+
+            MouseLeftButtonDown += (s, e) =>
+            {
+                if (e.ButtonState == MouseButtonState.Pressed && !(e.OriginalSource is System.Windows.Controls.TextBox))
+                {
+                    try { DragMove(); } catch { }
+                    _settings.WindowLeft = Left;
+                    _settings.WindowTop = Top;
+                    SaveSettings();
+                }
+            };
+
+            _tickTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _tickTimer.Tick += (s, e) => OnSecondTick();
+            _tickTimer.Start();
+
+            _vitalsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            _vitalsTimer.Tick += (s, e) => UpdateVitals();
+            _vitalsTimer.Start();
+
+            _wallpaperTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            _wallpaperTimer.Tick += (s, e) => CheckWallpaperPalette();
+            _wallpaperTimer.Start();
+
+            _weatherTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(15) };
+            _weatherTimer.Tick += async (s, e) => await FetchWeatherAsync();
+            _weatherTimer.Start();
+
+            CheckWallpaperPalette(true);
+            OnSecondTick();
+            UpdateVitals();
+            Task.Run(() => FetchWeatherAsync());
+        }
+
+        private static WpfFontFamily PickFont(string preferred, string fallback)
+        {
+            foreach (var f in Fonts.SystemFontFamilies)
+                if (string.Equals(f.Source, preferred, StringComparison.OrdinalIgnoreCase))
+                    return new WpfFontFamily(preferred);
+            return new WpfFontFamily(fallback);
+        }
+
+        private void BuildUI()
+        {
+            _shell = new Border
+            {
+                CornerRadius = new CornerRadius(20),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(24, 24, 24, 22)
+            };
+
+            var root = new StackPanel();
+
+            // 1. Header Date + Clock + Greeting
+            var dateRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _accentLine = new Border { Width = 16, Height = 2, CornerRadius = new CornerRadius(1), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            _dateText = new TextBlock { FontFamily = _uiFont, FontSize = 10, FontWeight = FontWeights.SemiBold };
+            dateRow.Children.Add(_accentLine);
+            dateRow.Children.Add(_dateText);
+            root.Children.Add(dateRow);
+
+            var clockRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 2) };
+            _timeText = new TextBlock { FontFamily = _uiFont, FontSize = 48, FontWeight = FontWeights.ExtraLight, Margin = new Thickness(-2, 0, 0, 0) };
+            _ampmText = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.Bold, Margin = new Thickness(6, 12, 0, 0) };
+            clockRow.Children.Add(_timeText);
+            clockRow.Children.Add(_ampmText);
+            root.Children.Add(clockRow);
+
+            _greetingText = new TextBlock { FontFamily = _uiFont, FontSize = 13, FontWeight = FontWeights.Normal, Margin = new Thickness(0, 0, 0, 14) };
+            root.Children.Add(_greetingText);
+            root.Children.Add(MakeDivider());
+
+            // 2. Weather + Battery
+            var weatherGrid = new Grid { Margin = new Thickness(0, 14, 0, 14), Cursor = System.Windows.Input.Cursors.Hand };
+            weatherGrid.MouseLeftButtonUp += async (s, e) => { e.Handled = true; await FetchWeatherAsync(); };
+            weatherGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            weatherGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var weatherLeft = new StackPanel();
+            _weatherMainText = new TextBlock { FontFamily = _uiFont, FontSize = 14, FontWeight = FontWeights.SemiBold, Text = "Syncing..." };
+            _weatherSubText = new TextBlock { FontFamily = _uiFont, FontSize = 10, FontWeight = FontWeights.Medium, Margin = new Thickness(0, 3, 0, 0), Text = _settings.CityLabel + " | Tap to refresh" };
+            weatherLeft.Children.Add(_weatherMainText);
+            weatherLeft.Children.Add(_weatherSubText);
+            Grid.SetColumn(weatherLeft, 0);
+
+            var batPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
+            _batBolt = new System.Windows.Shapes.Path { Data = Geometry.Parse("M 5,0 L 0,6 L 4,6 L 2,11 L 8,4 L 4,4 Z"), Margin = new Thickness(0, 1, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+            var batBox = new Grid { Width = 22, Height = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) };
+            var batOutline = new Border { Width = 20, Height = 11, CornerRadius = new CornerRadius(2.5), BorderThickness = new Thickness(1.2), HorizontalAlignment = HorizontalAlignment.Left };
+            _batFill = new WpfRectangle { Width = 12, Height = 7, RadiusX = 1, RadiusY = 1, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) };
+            var batTip = new Border { Width = 2, Height = 5, CornerRadius = new CornerRadius(1), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            batOutline.Tag = "fgBorder";
+            batTip.Tag = "fgFill";
+            batBox.Children.Add(batOutline);
+            batBox.Children.Add(_batFill);
+            batBox.Children.Add(batTip);
+            _batPctText = new TextBlock { FontFamily = _monoFont, FontSize = 10.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            batPanel.Children.Add(_batBolt);
+            batPanel.Children.Add(batBox);
+            batPanel.Children.Add(_batPctText);
+            Grid.SetColumn(batPanel, 1);
+
+            weatherGrid.Children.Add(weatherLeft);
+            weatherGrid.Children.Add(batPanel);
+            root.Children.Add(weatherGrid);
+            root.Children.Add(MakeDivider());
+
+            // 3. System Vitals (3 mini tiles)
+            var vitalsHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 14, 0, 10), Text = "VITALS" };
+            vitalsHdr.Tag = "hdr";
+            root.Children.Add(vitalsHdr);
+
+            var vitalsGrid = new Grid { Margin = new Thickness(0, 0, 0, 16) };
+            for (int i = 0; i < 3; i++)
+            {
+                vitalsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                if (i < 2) vitalsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            }
+
+            vitalsGrid.Children.Add(MakeVitalTile("CPU", out _cpuValText, out _cpuBar, 0));
+            vitalsGrid.Children.Add(MakeVitalTile("MEMORY", out _ramValText, out _ramBar, 2));
+            vitalsGrid.Children.Add(MakeVitalTile("DISK C:", out _ssdValText, out _ssdBar, 4));
+            root.Children.Add(vitalsGrid);
+            root.Children.Add(MakeDivider());
+
+            // 4. Collapsible Notes
+            var noteHdrGrid = new Grid { Margin = new Thickness(0, 14, 0, 0), Cursor = System.Windows.Input.Cursors.Hand };
+            noteHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            noteHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var noteHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Text = "NOTES", VerticalAlignment = VerticalAlignment.Center };
+            noteHdr.Tag = "hdr";
+            _noteChevron = MakeChevron(_settings.NoteOpen);
+            Grid.SetColumn(noteHdr, 0);
+            Grid.SetColumn(_noteChevron, 1);
+            noteHdrGrid.Children.Add(noteHdr);
+            noteHdrGrid.Children.Add(_noteChevron);
+            noteHdrGrid.MouseLeftButtonUp += (s, e) =>
+            {
+                e.Handled = true;
+                _settings.NoteOpen = !_settings.NoteOpen;
+                SaveSettings();
+                AnimateSection(_noteContentWrap, _settings.NoteOpen ? 124 : 0);
+                UpdateChevron(_noteChevron, _settings.NoteOpen);
+            };
+            root.Children.Add(noteHdrGrid);
+
+            _noteContentWrap = new Border { Height = _settings.NoteOpen ? 124 : 0, ClipToBounds = true, Margin = new Thickness(0, 8, 0, 0) };
+            var noteCard = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(12, 10, 12, 10), Height = 112, Cursor = System.Windows.Input.Cursors.IBeam };
+            noteCard.Tag = "tile";
+            var noteInner = new Grid();
+            _noteDisplay = new TextBlock { FontFamily = _uiFont, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Text = _settings.NoteText };
+            _noteEditor = new System.Windows.Controls.TextBox
+            {
+                FontFamily = _uiFont,
+                FontSize = 12.5,
+                TextWrapping = TextWrapping.Wrap,
+                AcceptsReturn = true,
+                BorderThickness = new Thickness(0),
+                Background = System.Windows.Media.Brushes.Transparent,
+                Visibility = Visibility.Collapsed
+            };
+            noteCard.MouseLeftButtonUp += (s, e) =>
+            {
+                e.Handled = true;
+                _noteEditor.Text = _settings.NoteText;
+                _noteDisplay.Visibility = Visibility.Collapsed;
+                _noteEditor.Visibility = Visibility.Visible;
+                _noteEditor.Focus();
+                _noteEditor.CaretIndex = _noteEditor.Text.Length;
+            };
+            _noteEditor.LostFocus += (s, e) => CommitNote();
+            _noteEditor.KeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { e.Handled = true; CommitNote(); }
+                else if (e.Key == Key.Escape) { _noteEditor.Visibility = Visibility.Collapsed; _noteDisplay.Visibility = Visibility.Visible; }
+            };
+            noteInner.Children.Add(_noteDisplay);
+            noteInner.Children.Add(_noteEditor);
+            noteCard.Child = noteInner;
+            _noteContentWrap.Child = noteCard;
+            root.Children.Add(_noteContentWrap);
+            root.Children.Add(MakeDivider());
+
+            // 5. Collapsible Timer
+            var timerHdrGrid = new Grid { Margin = new Thickness(0, 14, 0, 0), Cursor = System.Windows.Input.Cursors.Hand };
+            timerHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            timerHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var timerHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Text = "TIMER", VerticalAlignment = VerticalAlignment.Center };
+            timerHdr.Tag = "hdr";
+            _timerChevron = MakeChevron(_settings.TimerOpen);
+            Grid.SetColumn(timerHdr, 0);
+            Grid.SetColumn(_timerChevron, 1);
+            timerHdrGrid.Children.Add(timerHdr);
+            timerHdrGrid.Children.Add(_timerChevron);
+            timerHdrGrid.MouseLeftButtonUp += (s, e) =>
+            {
+                e.Handled = true;
+                _settings.TimerOpen = !_settings.TimerOpen;
+                SaveSettings();
+                AnimateSection(_timerContentWrap, _settings.TimerOpen ? 76 : 0);
+                UpdateChevron(_timerChevron, _settings.TimerOpen);
+            };
+            root.Children.Add(timerHdrGrid);
+
+            _timerContentWrap = new Border { Height = _settings.TimerOpen ? 76 : 0, ClipToBounds = true, Margin = new Thickness(0, 10, 0, 0) };
+            var timerStack = new StackPanel();
+            var timerRow = new Grid();
+            timerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            timerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            timerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var digitsPanel = new StackPanel { Orientation = Orientation.Horizontal };
+            digitsPanel.Children.Add(MakeTimerSegment("HR", out _hrDisplay, out _hrEditor, "h"));
+            digitsPanel.Children.Add(new TextBlock { Text = ":", FontFamily = _monoFont, FontSize = 20, Margin = new Thickness(2, 0, 2, 10), VerticalAlignment = VerticalAlignment.Top, Tag = "dim" });
+            digitsPanel.Children.Add(MakeTimerSegment("MIN", out _minDisplay, out _minEditor, "m"));
+            digitsPanel.Children.Add(new TextBlock { Text = ":", FontFamily = _monoFont, FontSize = 20, Margin = new Thickness(2, 0, 2, 10), VerticalAlignment = VerticalAlignment.Top, Tag = "dim" });
+            digitsPanel.Children.Add(MakeTimerSegment("SEC", out _secDisplay, out _secEditor, "s"));
+            Grid.SetColumn(digitsPanel, 0);
+
+            var btnRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 10) };
+            _btnStart = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "Start", Margin = new Thickness(0, 0, 12, 0), Cursor = System.Windows.Input.Cursors.Hand };
+            _btnStart.MouseLeftButtonUp += (s, e) => { e.Handled = true; _timerRunning = !_timerRunning; UpdateTimerUI(); };
+            var btnPlus = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "+1m", Margin = new Thickness(0, 0, 12, 0), Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
+            btnPlus.MouseLeftButtonUp += (s, e) => { e.Handled = true; _timerRunning = false; _timerSeconds += 60; _timerTotal = _timerSeconds; UpdateTimerUI(); };
+            var btnReset = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "Reset", Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
+            btnReset.MouseLeftButtonUp += (s, e) => { e.Handled = true; _timerRunning = false; _timerSeconds = _timerTotal; UpdateTimerUI(); };
+            btnRow.Children.Add(_btnStart);
+            btnRow.Children.Add(btnPlus);
+            btnRow.Children.Add(btnReset);
+            Grid.SetColumn(btnRow, 2);
+
+            timerRow.Children.Add(digitsPanel);
+            timerRow.Children.Add(btnRow);
+            timerStack.Children.Add(timerRow);
+
+            var progTrack = new Border { Height = 2.5, CornerRadius = new CornerRadius(1.25), Margin = new Thickness(0, 6, 0, 0), Tag = "track" };
+            _timerProgressFill = new Border { Height = 2.5, CornerRadius = new CornerRadius(1.25), HorizontalAlignment = HorizontalAlignment.Left, Width = 250 };
+            progTrack.Child = _timerProgressFill;
+            timerStack.Children.Add(progTrack);
+
+            _timerContentWrap.Child = timerStack;
+            root.Children.Add(_timerContentWrap);
+
+            _shell.Child = root;
+            Content = _shell;
+            UpdateTimerUI();
+        }
+
+        private StackPanel MakeTimerSegment(string label, out TextBlock display, out System.Windows.Controls.TextBox editor, string part)
+        {
+            var stack = new StackPanel { Width = 32, HorizontalAlignment = HorizontalAlignment.Center };
+            var box = new Grid { Height = 28, Cursor = System.Windows.Input.Cursors.IBeam };
+            var disp = new TextBlock { FontFamily = _monoFont, FontSize = 21, FontWeight = FontWeights.Normal, HorizontalAlignment = HorizontalAlignment.Center, Text = "00" };
+            var ed = new System.Windows.Controls.TextBox
+            {
+                FontFamily = _monoFont,
+                FontSize = 21,
+                MaxLength = 2,
+                TextAlignment = TextAlignment.Center,
+                BorderThickness = new Thickness(0),
+                Background = System.Windows.Media.Brushes.Transparent,
+                Visibility = Visibility.Collapsed
+            };
+            box.MouseLeftButtonUp += (s, e) =>
+            {
+                e.Handled = true;
+                ed.Text = disp.Text;
+                disp.Visibility = Visibility.Collapsed;
+                ed.Visibility = Visibility.Visible;
+                ed.Focus();
+                ed.SelectAll();
+            };
+            ed.PreviewTextInput += (s, e) => { e.Handled = !Regex.IsMatch(e.Text, "^[0-9]+$"); };
+            ed.LostFocus += (s, e) => CommitTimerPart(part, disp, ed);
+            ed.KeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Enter) { e.Handled = true; CommitTimerPart(part, disp, ed); }
+                else if (e.Key == Key.Escape) { ed.Visibility = Visibility.Collapsed; disp.Visibility = Visibility.Visible; }
+            };
+            box.Children.Add(disp);
+            box.Children.Add(ed);
+            var lbl = new TextBlock { FontFamily = _uiFont, FontSize = 8, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, Text = label, Tag = "hdr" };
+            stack.Children.Add(box);
+            stack.Children.Add(lbl);
+            display = disp;
+            editor = ed;
+            return stack;
+        }
+
+        private void CommitNote()
+        {
+            if (_noteEditor.Visibility != Visibility.Visible) return;
+            _settings.NoteText = _noteEditor.Text ?? "";
+            _noteDisplay.Text = string.IsNullOrWhiteSpace(_settings.NoteText) ? "Click to add a note..." : _settings.NoteText;
+            _noteEditor.Visibility = Visibility.Collapsed;
+            _noteDisplay.Visibility = Visibility.Visible;
+            SaveSettings();
+        }
+
+        private void CommitTimerPart(string part, TextBlock disp, System.Windows.Controls.TextBox ed)
+        {
+            if (ed.Visibility != Visibility.Visible) return;
+            int val;
+            if (int.TryParse(ed.Text, out val) && val >= 0)
+            {
+                int h = _timerSeconds / 3600;
+                int m = (_timerSeconds % 3600) / 60;
+                int s = _timerSeconds % 60;
+                if (part == "h") h = Math.Min(23, val);
+                else if (part == "m") m = Math.Min(59, val);
+                else if (part == "s") s = Math.Min(59, val);
+                _timerRunning = false;
+                _timerSeconds = Math.Max(1, h * 3600 + m * 60 + s);
+                _timerTotal = _timerSeconds;
+            }
+            ed.Visibility = Visibility.Collapsed;
+            disp.Visibility = Visibility.Visible;
+            UpdateTimerUI();
+        }
+
+        private Border MakeVitalTile(string title, out TextBlock valText, out Border fillBar, int col)
+        {
+            var card = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(10, 12, 10, 10), Tag = "tile" };
+            var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
+            valText = new TextBlock { FontFamily = _monoFont, FontSize = 16, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Text = "--%" };
+            var lbl = new TextBlock { FontFamily = _uiFont, FontSize = 9, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 8), Text = title, Tag = "fgSoft" };
+            var track = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Tag = "track" };
+            fillBar = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left, Width = 10 };
+            track.Child = fillBar;
+            stack.Children.Add(valText);
+            stack.Children.Add(lbl);
+            stack.Children.Add(track);
+            card.Child = stack;
+            Grid.SetColumn(card, col);
+            return card;
+        }
+
+        private static Border MakeDivider()
+        {
+            return new Border { Height = 1, Tag = "div" };
+        }
+
+        private static System.Windows.Shapes.Path MakeChevron(bool open)
+        {
+            return new System.Windows.Shapes.Path
+            {
+                StrokeThickness = 1.6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Data = Geometry.Parse(open ? "M 0,2 L 4,6 L 8,2" : "M 2,0 L 6,4 L 2,8")
+            };
+        }
+
+        private static void UpdateChevron(System.Windows.Shapes.Path p, bool open)
+        {
+            p.Data = Geometry.Parse(open ? "M 0,2 L 4,6 L 8,2" : "M 2,0 L 6,4 L 2,8");
+        }
+
+        private static void AnimateSection(Border target, double toHeight)
+        {
+            var anim = new DoubleAnimation(toHeight, TimeSpan.FromMilliseconds(220))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            target.BeginAnimation(FrameworkElement.HeightProperty, anim);
+        }
+
+        private void OnSecondTick()
+        {
+            DateTime now = DateTime.Now;
+            _dateText.Text = now.ToString("dddd, MMM dd").ToUpperInvariant();
+            _timeText.Text = now.ToString("hh:mm");
+            _ampmText.Text = now.ToString("tt");
+            string greet = now.Hour < 12 ? "Good morning, " : (now.Hour < 17 ? "Good afternoon, " : "Good evening, ");
+            _greetingText.Text = greet + _settings.UserName;
+
+            if (_timerRunning)
+            {
+                if (_timerSeconds > 0) _timerSeconds--;
+                if (_timerSeconds <= 0)
+                {
+                    _timerRunning = false;
+                    try { new System.Media.SoundPlayer(@"C:\Windows\media\tada.wav").Play(); } catch { }
+                }
+                UpdateTimerUI();
+            }
+        }
+
+        private void UpdateTimerUI()
+        {
+            int h = _timerSeconds / 3600;
+            int m = (_timerSeconds % 3600) / 60;
+            int s = _timerSeconds % 60;
+            _hrDisplay.Text = h.ToString("D2");
+            _minDisplay.Text = m.ToString("D2");
+            _secDisplay.Text = s.ToString("D2");
+            _btnStart.Text = _timerRunning ? "Pause" : "Start";
+            double ratio = _timerTotal > 0 ? Math.Max(0, Math.Min(1, (double)_timerSeconds / _timerTotal)) : 0;
+            _timerProgressFill.Width = Math.Max(2, 250 * ratio);
+        }
+
+        private void UpdateVitals()
+        {
+            int cpu = _cpuCounter != null ? (int)Math.Round(_cpuCounter.NextValue()) : 0;
+            cpu = Math.Max(0, Math.Min(100, cpu));
+            _cpuValText.Text = cpu + "%";
+            _cpuBar.Width = Math.Max(2, 56.0 * cpu / 100.0);
+
+            var mem = new NativeMethods.MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf(typeof(NativeMethods.MEMORYSTATUSEX)) };
+            int ram = NativeMethods.GlobalMemoryStatusEx(ref mem) ? (int)mem.dwMemoryLoad : 0;
+            _ramValText.Text = ram + "%";
+            _ramBar.Width = Math.Max(2, 56.0 * ram / 100.0);
+
+            try
+            {
+                var drive = new DriveInfo("C");
+                int usedPct = (int)Math.Round(100.0 * (drive.TotalSize - drive.TotalFreeSpace) / drive.TotalSize);
+                _ssdValText.Text = usedPct + "%";
+                _ssdBar.Width = Math.Max(2, 56.0 * usedPct / 100.0);
+            }
+            catch { }
+
+            var ps = System.Windows.Forms.SystemInformation.PowerStatus;
+            int batPct = (int)Math.Round(ps.BatteryLifePercent * 100);
+            bool ac = ps.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online;
+            _batPctText.Text = batPct + "%";
+            _batFill.Width = Math.Max(1, 16.0 * batPct / 100.0);
+            _batFill.Fill = ac ? new SolidColorBrush(WpfColor.FromRgb(72, 215, 125)) : new SolidColorBrush(_panelFg);
+            _batBolt.Visibility = ac ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void CheckWallpaperPalette(bool force = false)
+        {
+            string wpPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Themes\TranscodedWallpaper");
+            if (!File.Exists(wpPath)) { ApplyTheme(); return; }
+            DateTime wt = File.GetLastWriteTimeUtc(wpPath);
+            if (!force && wt == _lastWallpaperWrite) return;
+            _lastWallpaperWrite = wt;
+
+            try
+            {
+                using (var fs = new FileStream(wpPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var bmp = new Bitmap(fs))
+                using (var small = new Bitmap(bmp, new System.Drawing.Size(32, 32)))
+                {
+                    long rSum = 0, gSum = 0, bSum = 0, count = 0;
+                    int bestSatScore = -1;
+                    int accR = 120, accG = 190, accB = 255;
+                    for (int y = 0; y < 32; y++)
+                    {
+                        for (int x = 0; x < 32; x++)
+                        {
+                            var c = small.GetPixel(x, y);
+                            rSum += c.R; gSum += c.G; bSum += c.B; count++;
+                            int max = Math.Max(c.R, Math.Max(c.G, c.B));
+                            int min = Math.Min(c.R, Math.Min(c.G, c.B));
+                            int sat = max - min;
+                            if (sat > bestSatScore && max > 80)
+                            {
+                                bestSatScore = sat;
+                                accR = c.R; accG = c.G; accB = c.B;
+                            }
+                        }
+                    }
+
+                    double br = (double)rSum / count;
+                    double bg = (double)gSum / count;
+                    double bb = (double)bSum / count;
+                    double bgLum = 0.299 * br + 0.587 * bg + 0.114 * bb;
+                    if (bgLum > 55)
+                    {
+                        double scale = 48.0 / bgLum;
+                        br *= scale; bg *= scale; bb *= scale;
+                    }
+
+                    double accLum = 0.299 * accR + 0.587 * accG + 0.114 * accB;
+                    if (accLum < 150)
+                    {
+                        double boost = accLum > 10 ? 170.0 / accLum : 2.0;
+                        accR = Math.Min(255, (int)(accR * boost + 20));
+                        accG = Math.Min(255, (int)(accG * boost + 20));
+                        accB = Math.Min(255, (int)(accB * boost + 20));
+                    }
+
+                    _panelBg = WpfColor.FromRgb((byte)br, (byte)bg, (byte)bb);
+                    _panelFg = WpfColor.FromRgb(245, 248, 252);
+                    _panelAcc = WpfColor.FromRgb((byte)accR, (byte)accG, (byte)accB);
+                }
+            }
+            catch { }
+            ApplyTheme();
+        }
+
+        private void ApplyTheme()
+        {
+            _shell.Background = new SolidColorBrush(WpfColor.FromArgb(195, _panelBg.R, _panelBg.G, _panelBg.B));
+            _shell.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(75, _panelAcc.R, _panelAcc.G, _panelAcc.B));
+            _accentLine.Background = new SolidColorBrush(_panelAcc);
+
+            var fgBrush = new SolidColorBrush(_panelFg);
+            var fgSoft = new SolidColorBrush(WpfColor.FromArgb(215, _panelFg.R, _panelFg.G, _panelFg.B));
+            var fgDim = new SolidColorBrush(WpfColor.FromArgb(150, _panelFg.R, _panelFg.G, _panelFg.B));
+            var accBrush = new SolidColorBrush(_panelAcc);
+            var divBrush = new SolidColorBrush(WpfColor.FromArgb(30, _panelFg.R, _panelFg.G, _panelFg.B));
+            var tileBg = new SolidColorBrush(WpfColor.FromArgb(16, _panelFg.R, _panelFg.G, _panelFg.B));
+            var tileBorder = new SolidColorBrush(WpfColor.FromArgb(26, _panelFg.R, _panelFg.G, _panelFg.B));
+            var trackBg = new SolidColorBrush(WpfColor.FromArgb(32, _panelFg.R, _panelFg.G, _panelFg.B));
+
+            _dateText.Foreground = fgSoft;
+            _timeText.Foreground = fgBrush;
+            _ampmText.Foreground = accBrush;
+            _greetingText.Foreground = fgSoft;
+            _weatherMainText.Foreground = fgBrush;
+            _weatherSubText.Foreground = fgSoft;
+            _batPctText.Foreground = fgBrush;
+            _batBolt.Fill = accBrush;
+            _cpuValText.Foreground = fgBrush;
+            _ramValText.Foreground = fgBrush;
+            _ssdValText.Foreground = fgBrush;
+            _cpuBar.Background = accBrush;
+            _ramBar.Background = accBrush;
+            _ssdBar.Background = accBrush;
+            _noteDisplay.Foreground = fgBrush;
+            _noteEditor.Foreground = fgBrush;
+            _noteEditor.CaretBrush = accBrush;
+            _hrDisplay.Foreground = fgBrush;
+            _minDisplay.Foreground = fgBrush;
+            _secDisplay.Foreground = fgBrush;
+            _hrEditor.Foreground = fgBrush;
+            _minEditor.Foreground = fgBrush;
+            _secEditor.Foreground = fgBrush;
+            _btnStart.Foreground = accBrush;
+            _timerProgressFill.Background = accBrush;
+            _noteChevron.Stroke = fgBrush;
+            _timerChevron.Stroke = fgBrush;
+
+            ApplyTaggedBrushes(_shell, fgBrush, fgSoft, fgDim, divBrush, tileBg, tileBorder, trackBg);
+        }
+
+        private static void ApplyTaggedBrushes(DependencyObject parent, WpfBrush fg, WpfBrush fgSoft, WpfBrush fgDim, WpfBrush div, WpfBrush tileBg, WpfBrush tileBorder, WpfBrush trackBg)
+        {
+            int count = VisualTreeHelper.GetChildrenCount(parent);
+            for (int i = 0; i < count; i++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, i);
+                var fe = child as FrameworkElement;
+                string tag = fe != null ? fe.Tag as string : null;
+                if (tag != null)
+                {
+                    if (tag == "hdr" && fe is TextBlock) ((TextBlock)fe).Foreground = fgSoft;
+                    else if (tag == "fgSoft" && fe is TextBlock) ((TextBlock)fe).Foreground = fgSoft;
+                    else if (tag == "dim" && fe is TextBlock) ((TextBlock)fe).Foreground = fgDim;
+                    else if (tag == "div" && fe is Border) ((Border)fe).Background = div;
+                    else if (tag == "tile" && fe is Border) { ((Border)fe).Background = tileBg; ((Border)fe).BorderBrush = tileBorder; }
+                    else if (tag == "track" && fe is Border) ((Border)fe).Background = trackBg;
+                    else if (tag == "fgBorder" && fe is Border) ((Border)fe).BorderBrush = fgSoft;
+                    else if (tag == "fgFill" && fe is Border) ((Border)fe).Background = fgSoft;
+                }
+                ApplyTaggedBrushes(child, fg, fgSoft, fgDim, div, tileBg, tileBorder, trackBg);
+            }
+        }
+
+        private async Task FetchWeatherAsync()
+        {
+            try
+            {
+                string url = string.Format("https://api.open-meteo.com/v1/forecast?latitude={0}&longitude={1}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m",
+                    _settings.Latitude.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    _settings.Longitude.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                string json = await _http.GetStringAsync(url);
+                var ser = new JavaScriptSerializer();
+                var root = ser.Deserialize<Dictionary<string, object>>(json);
+                if (root != null && root.ContainsKey("current"))
+                {
+                    var cur = root["current"] as Dictionary<string, object>;
+                    int temp = (int)Math.Round(Convert.ToDouble(cur["temperature_2m"]));
+                    int feels = (int)Math.Round(Convert.ToDouble(cur["apparent_temperature"]));
+                    int code = Convert.ToInt32(cur["weather_code"]);
+                    int wind = (int)Math.Round(Convert.ToDouble(cur["wind_speed_10m"]));
+                    string cond = WeatherLabel(code);
+                    Dispatcher.Invoke(() =>
+                    {
+                        _weatherMainText.Text = string.Format("{0}°C  {1}", temp, cond);
+                        _weatherSubText.Text = string.Format("Feels {0}°  |  Wind {1} km/h", feels, wind);
+                    });
+                }
+            }
+            catch { }
+        }
+
+        private static string WeatherLabel(int code)
+        {
+            switch (code)
+            {
+                case 0: return "Clear Sky";
+                case 1: return "Mostly Clear";
+                case 2: return "Partly Cloudy";
+                case 3: return "Overcast";
+                case 45: case 48: return "Foggy";
+                case 51: case 53: case 55: return "Drizzle";
+                case 61: case 63: case 65: return "Rain";
+                case 80: case 81: case 82: return "Showers";
+                case 95: case 96: case 99: return "Thunderstorm";
+                default: return "Clear";
+            }
+        }
+
+        private void SetupTray()
+        {
+            _trayIcon = new System.Windows.Forms.NotifyIcon
+            {
+                Icon = SystemIcons.Application,
+                Visible = true,
+                Text = "LiteDash"
+            };
+            var menu = new System.Windows.Forms.ContextMenuStrip();
+            menu.Items.Add("Show / Hide", null, (s, e) => { if (IsVisible) Hide(); else Show(); });
+            menu.Items.Add("Start with Windows", null, (s, e) => ToggleStartup());
+            menu.Items.Add("Reset Position", null, (s, e) =>
+            {
+                Left = Math.Max(16, SystemParameters.WorkArea.Width - 322);
+                Top = 48;
+                _settings.WindowLeft = Left;
+                _settings.WindowTop = Top;
+                SaveSettings();
+            });
+            menu.Items.Add("Exit", null, (s, e) => { _trayIcon.Visible = false; System.Windows.Application.Current.Shutdown(); });
+            _trayIcon.ContextMenuStrip = menu;
+        }
+
+        private static void ToggleStartup()
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true))
+            {
+                if (key == null) return;
+                if (key.GetValue("LiteDash") != null) key.DeleteValue("LiteDash", false);
+                else key.SetValue("LiteDash", "\"" + System.Reflection.Assembly.GetExecutingAssembly().Location + "\"");
+            }
+        }
+
+        private void SaveSettings()
+        {
+            try
+            {
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(_settingsPath));
+                var ser = new JavaScriptSerializer();
+                File.WriteAllText(_settingsPath, ser.Serialize(_settings));
+            }
+            catch { }
+        }
+    }
+
+    public static class Program
+    {
+        [STAThread]
+        public static void Main()
+        {
+            string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LiteDash");
+            string path = System.IO.Path.Combine(dir, "settings.json");
+            AppSettings settings = new AppSettings();
+            try
+            {
+                if (File.Exists(path))
+                    settings = new JavaScriptSerializer().Deserialize<AppSettings>(File.ReadAllText(path)) ?? new AppSettings();
+            }
+            catch { }
+
+            var app = new System.Windows.Application();
+            app.Run(new LiteDashWindow(settings, path));
+        }
+    }
+}
