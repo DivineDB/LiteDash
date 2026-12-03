@@ -37,6 +37,7 @@ namespace LiteDash
         public bool NoteOpen = false;
         public bool TimerOpen = false;
         public bool Use24Hour = false;
+        public bool Draggable = true;
     }
 
     internal static class NativeMethods
@@ -152,6 +153,7 @@ namespace LiteDash
         private System.Windows.Controls.TextBox _setNameBox;
         private System.Windows.Controls.TextBox _setLocBox;
         private CheckBox _set24hBox;
+        private CheckBox _setDragBox;
         private CheckBox _setStartupBox;
         private System.Windows.Shapes.Path _settingsIcon;
 
@@ -235,6 +237,7 @@ namespace LiteDash
                 if (e.ButtonState == MouseButtonState.Pressed && !(e.OriginalSource is System.Windows.Controls.TextBox))
                 {
                     Focus();
+                    if (!_settings.Draggable) return;
                     try { DragMove(); } catch { }
                     _settings.WindowLeft = Left;
                     _settings.WindowTop = Top;
@@ -299,11 +302,11 @@ namespace LiteDash
             var settingsBtn = new Border { Background = new SolidColorBrush(WpfColor.FromArgb(1, 0, 0, 0)), Padding = new Thickness(4), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Settings" };
             _settingsIcon = new System.Windows.Shapes.Path
             {
-                Width = 13,
-                Height = 13,
+                Width = 14,
+                Height = 14,
                 Stretch = Stretch.Uniform,
-                StrokeThickness = 1.4,
-                Data = Geometry.Parse("M 6,4.2 A 1.8,1.8 0 1 0 6,7.8 A 1.8,1.8 0 1 0 6,4.2 M 6,0.5 L 6,2 M 6,10 L 6,11.5 M 0.5,6 L 2,6 M 10,6 L 11.5,6 M 2.1,2.1 L 3.2,3.2 M 8.8,8.8 L 9.9,9.9 M 9.9,2.1 L 8.8,3.2 M 3.2,8.8 L 2.1,9.9")
+                StrokeThickness = 1.5,
+                Data = Geometry.Parse("M 12,15.5 A 3.5,3.5 0 1 1 12,8.5 A 3.5,3.5 0 1 1 12,15.5 M 19.4,15 A 1.65,1.65 0 0 0 19.7,16.8 L 19.8,16.9 A 2,2 0 1 1 17,19.7 L 16.9,19.6 A 1.65,1.65 0 0 0 15,19.3 A 1.65,1.65 0 0 0 14,20.8 V 21 A 2,2 0 1 1 10,21 V 20.9 A 1.65,1.65 0 0 0 9,19.4 A 1.65,1.65 0 0 0 7.2,19.7 L 7.1,19.8 A 2,2 0 1 1 4.3,17 L 4.4,16.9 A 1.65,1.65 0 0 0 4.7,15 A 1.65,1.65 0 0 0 3.2,14 H 3 A 2,2 0 1 1 3,10 H 3.1 A 1.65,1.65 0 0 0 4.6,9 A 1.65,1.65 0 0 0 4.3,7.2 L 4.2,7.1 A 2,2 0 1 1 7,4.3 L 7.1,4.4 A 1.65,1.65 0 0 0 9,4.7 H 9 A 1.65,1.65 0 0 0 10,3.2 V 3 A 2,2 0 1 1 14,3 V 3.1 A 1.65,1.65 0 0 0 15,4.6 A 1.65,1.65 0 0 0 16.8,4.3 L 16.9,4.2 A 2,2 0 1 1 19.7,7 L 19.6,7.1 A 1.65,1.65 0 0 0 19.3,9 V 9 A 1.65,1.65 0 0 0 20.8,10 H 21 A 2,2 0 1 1 21,14 H 20.9 A 1.65,1.65 0 0 0 19.4,15 Z")
             };
             settingsBtn.Child = _settingsIcon;
             settingsBtn.MouseLeftButtonDown += (s, e) => { e.Handled = true; Keyboard.ClearFocus(); Focus(); OpenSettingsView(); };
@@ -561,9 +564,11 @@ namespace LiteDash
             _setLocBox = MakeSettingsInput();
             _settingsRoot.Children.Add(WrapSettingsInput(_setLocBox));
 
-            _set24hBox = new CheckBox { Content = "24-hour clock", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 16, 0, 8), Tag = "fgCheck" };
+            _set24hBox = new CheckBox { Content = "24-hour clock", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 16, 0, 6), Tag = "fgCheck" };
+            _setDragBox = new CheckBox { Content = "Allow dragging widget", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 4, 0, 6), Tag = "fgCheck" };
             _setStartupBox = new CheckBox { Content = "Start with Windows", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 4, 0, 16), Tag = "fgCheck" };
             _settingsRoot.Children.Add(_set24hBox);
+            _settingsRoot.Children.Add(_setDragBox);
             _settingsRoot.Children.Add(_setStartupBox);
             _settingsRoot.Children.Add(MakeDivider());
 
@@ -610,6 +615,7 @@ namespace LiteDash
             _setNameBox.Text = _settings.UserName;
             _setLocBox.Text = _settings.CityLabel;
             _set24hBox.IsChecked = _settings.Use24Hour;
+            _setDragBox.IsChecked = _settings.Draggable;
             _setStartupBox.IsChecked = IsStartupEnabled();
             _mainRoot.Visibility = Visibility.Collapsed;
             _settingsRoot.Visibility = Visibility.Visible;
@@ -620,6 +626,7 @@ namespace LiteDash
             string newName = (_setNameBox.Text ?? "").Trim();
             if (!string.IsNullOrEmpty(newName)) _settings.UserName = newName;
             _settings.Use24Hour = _set24hBox.IsChecked == true;
+            _settings.Draggable = _setDragBox.IsChecked == true;
             SetStartup(_setStartupBox.IsChecked == true);
 
             string newLoc = (_setLocBox.Text ?? "").Trim();
