@@ -208,6 +208,8 @@ namespace LiteDash
         private TextBlock _hrDisplay, _minDisplay, _secDisplay;
         private System.Windows.Controls.TextBox _hrEditor, _minEditor, _secEditor;
         private TextBlock _btnStart;
+        private Border _boostPill;
+        private TextBlock _boostBtn;
         private bool _isCleaning = false;
         private System.Windows.Shapes.Path _appsChevron;
         private Border _appsContentWrap;
@@ -466,9 +468,30 @@ namespace LiteDash
             _mediaRow.Child = mediaGrid;
             _bodySection.Children.Add(_mediaRow);
 
-            // 3. System Vitals (3 mini tiles; Disk C: tile is click-to-clean temp)
-            var vitalsHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 14, 0, 10), Text = "VITALS", Tag = "hdr" };
-            _bodySection.Children.Add(vitalsHdr);
+            // 3. System Vitals + always-visible Clean Temp pill
+            var vitalsHdrGrid = new Grid { Margin = new Thickness(0, 14, 0, 10) };
+            vitalsHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            vitalsHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var vitalsHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Text = "VITALS", VerticalAlignment = VerticalAlignment.Center, Tag = "hdr" };
+            _boostPill = new Border
+            {
+                CornerRadius = new CornerRadius(9),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8, 2, 8, 2),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "Clear temporary files to free disk space"
+            };
+            _boostBtn = new TextBlock { FontFamily = _uiFont, FontSize = 9, FontWeight = FontWeights.SemiBold, Text = "Clean Temp" };
+            _boostPill.Child = _boostBtn;
+            _boostPill.MouseEnter += (s, e) => { _boostPill.Opacity = 0.78; };
+            _boostPill.MouseLeave += (s, e) => { _boostPill.Opacity = 1.0; };
+            _boostPill.MouseLeftButtonDown += async (s, e) => { e.Handled = true; Focus(); await CleanTempAsync(); };
+            Grid.SetColumn(vitalsHdr, 0);
+            Grid.SetColumn(_boostPill, 1);
+            vitalsHdrGrid.Children.Add(vitalsHdr);
+            vitalsHdrGrid.Children.Add(_boostPill);
+            _bodySection.Children.Add(vitalsHdrGrid);
 
             var vitalsGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
             for (int i = 0; i < 3; i++)
@@ -514,7 +537,7 @@ namespace LiteDash
                 Focus();
                 _settings.NoteOpen = !_settings.NoteOpen;
                 SaveSettings();
-                AnimateSection(_noteContentWrap, _settings.NoteOpen ? 124 : 0);
+                AnimateSection(_noteContentWrap, _settings.NoteOpen ? 124 : 0, _settings.NoteOpen);
                 UpdateChevron(_noteChevron, _settings.NoteOpen);
             };
             _bodySection.Children.Add(noteHdrGrid);
@@ -579,7 +602,7 @@ namespace LiteDash
                 Focus();
                 _settings.TimerOpen = !_settings.TimerOpen;
                 SaveSettings();
-                AnimateSection(_timerContentWrap, _settings.TimerOpen ? 56 : 0);
+                AnimateSection(_timerContentWrap, _settings.TimerOpen ? 56 : 0, _settings.TimerOpen);
                 UpdateChevron(_timerChevron, _settings.TimerOpen);
             };
             _bodySection.Children.Add(timerHdrGrid);
@@ -642,7 +665,7 @@ namespace LiteDash
                 Focus();
                 _settings.AppsOpen = !_settings.AppsOpen;
                 SaveSettings();
-                AnimateSection(_appsContentWrap, _settings.AppsOpen ? GetAppsTargetHeight() : 0);
+                AnimateSection(_appsContentWrap, _settings.AppsOpen ? GetAppsTargetHeight() : 0, _settings.AppsOpen);
                 UpdateChevron(_appsChevron, _settings.AppsOpen);
             };
             _bodySection.Children.Add(appsHdrGrid);
@@ -754,10 +777,9 @@ namespace LiteDash
             RenderPickerList("");
 
             _mainRoot.Visibility = Visibility.Collapsed;
-            _pickerRoot.Opacity = 0;
             _pickerRoot.Visibility = Visibility.Visible;
             ApplyTheme();
-            _pickerRoot.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            AnimateViewIn(_pickerRoot);
             _pickerSearch.Focus();
         }
 
@@ -787,9 +809,8 @@ namespace LiteDash
         private void ClosePickerView()
         {
             _pickerRoot.Visibility = Visibility.Collapsed;
-            _mainRoot.Opacity = 0;
             _mainRoot.Visibility = Visibility.Visible;
-            _mainRoot.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            AnimateViewIn(_mainRoot);
         }
 
         private void AddAppPath(string filePath)
@@ -898,6 +919,16 @@ namespace LiteDash
             return new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(10, 7, 10, 7), Tag = "tile", Child = box };
         }
 
+        private static void AnimateViewIn(UIElement view)
+        {
+            var tt = new TranslateTransform(0, 10);
+            view.RenderTransform = tt;
+            view.Opacity = 0;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            view.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+        }
+
         private void OpenSettingsView()
         {
             _setNameBox.Text = _settings.UserName;
@@ -909,10 +940,8 @@ namespace LiteDash
             _setStartupBox.IsChecked = IsStartupEnabled();
             _setOpacitySlider.Value = Math.Max(60, Math.Min(96, _settings.GlassOpacity));
             _mainRoot.Visibility = Visibility.Collapsed;
-            _settingsRoot.Opacity = 0;
             _settingsRoot.Visibility = Visibility.Visible;
-            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
-            _settingsRoot.BeginAnimation(UIElement.OpacityProperty, fade);
+            AnimateViewIn(_settingsRoot);
         }
 
         private async Task SaveSettingsViewAsync()
@@ -929,10 +958,8 @@ namespace LiteDash
 
             string newLoc = (_setLocBox.Text ?? "").Trim();
             _settingsRoot.Visibility = Visibility.Collapsed;
-            _mainRoot.Opacity = 0;
             _mainRoot.Visibility = Visibility.Visible;
-            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
-            _mainRoot.BeginAnimation(UIElement.OpacityProperty, fade);
+            AnimateViewIn(_mainRoot);
             Keyboard.ClearFocus();
             Focus();
             SaveSettings();
@@ -1160,13 +1187,11 @@ namespace LiteDash
             p.Data = Geometry.Parse(open ? "M 0,2 L 4,6 L 8,2" : "M 2,0 L 6,4 L 2,8");
         }
 
-        private static void AnimateSection(Border target, double toHeight)
+        private static void AnimateSection(Border target, double toHeight, bool opening = true)
         {
-            var anim = new DoubleAnimation(toHeight, TimeSpan.FromMilliseconds(220))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            target.BeginAnimation(FrameworkElement.HeightProperty, anim);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            target.BeginAnimation(FrameworkElement.HeightProperty, new DoubleAnimation(toHeight, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease });
+            target.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(opening ? 1.0 : 0.0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
         }
 
         private void OnSecondTick()
@@ -1469,6 +1494,9 @@ namespace LiteDash
             _secEditor.Foreground = fgBrush;
             _secEditor.CaretBrush = accBrush;
             _btnStart.Foreground = accBrush;
+            _boostBtn.Foreground = accBrush;
+            _boostPill.Background = new SolidColorBrush(WpfColor.FromArgb(30, _panelAcc.R, _panelAcc.G, _panelAcc.B));
+            _boostPill.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(120, _panelAcc.R, _panelAcc.G, _panelAcc.B));
             _noteChevron.Stroke = fgBrush;
             _timerChevron.Stroke = fgBrush;
             _appsChevron.Stroke = fgBrush;
@@ -1581,6 +1609,7 @@ namespace LiteDash
         {
             if (_isCleaning) return;
             _isCleaning = true;
+            _boostBtn.Text = "Cleaning...";
             _ssdLblText.Text = "CLEANING...";
             long freedBytes = await Task.Run(() =>
             {
@@ -1610,9 +1639,12 @@ namespace LiteDash
             });
 
             double mb = freedBytes / (1024.0 * 1024.0);
+            string msg = mb >= 1.0 ? string.Format("+{0:0.#} MB freed", mb) : "Cleaned";
+            _boostBtn.Text = msg;
             _ssdLblText.Text = mb >= 1.0 ? string.Format("+{0:0.#} MB", mb) : "CLEANED";
             UpdateVitals();
-            await Task.Delay(2500);
+            await Task.Delay(2600);
+            _boostBtn.Text = "Clean Temp";
             _ssdLblText.Text = "DISK C:";
             _isCleaning = false;
         }
