@@ -400,7 +400,7 @@ namespace LiteDash
             root.Children.Add(MakeDivider());
 
             // 2. Weather + Battery
-            var weatherGrid = new Grid { Margin = new Thickness(0, 14, 0, 14), Background = hitBrush, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Click for 3-day forecast" };
+            var weatherGrid = new Grid { Margin = new Thickness(0, 14, 0, 10), Background = hitBrush, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Click for 3-day forecast" };
             weatherGrid.MouseEnter += (s, e) => { weatherGrid.Opacity = 0.85; };
             weatherGrid.MouseLeave += (s, e) => { weatherGrid.Opacity = 1.0; };
             weatherGrid.MouseLeftButtonDown += async (s, e) =>
@@ -1304,12 +1304,12 @@ namespace LiteDash
             valText = new TextBlock { FontFamily = _monoFont, FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 2, 0, 1), Text = "--%" };
             subText = new TextBlock { FontFamily = _uiFont, FontSize = 8.5, Margin = new Thickness(0, 0, 0, 7), Text = "--", Tag = "dim" };
 
-            var track = new Border { Height = 2, CornerRadius = new CornerRadius(1), ClipToBounds = true, Tag = "track" };
+            var track = new Border { Height = 2.5, CornerRadius = new CornerRadius(1.25), ClipToBounds = true, Tag = "track" };
             scaleTx = new ScaleTransform(0, 1);
             fillBar = new Border
             {
-                Height = 2,
-                CornerRadius = new CornerRadius(1),
+                Height = 2.5,
+                CornerRadius = new CornerRadius(1.25),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 RenderTransformOrigin = new WpfPoint(0, 0.5),
                 RenderTransform = scaleTx
@@ -1544,7 +1544,7 @@ namespace LiteDash
             var divBrush = new SolidColorBrush(WpfColor.FromArgb(30, _panelFg.R, _panelFg.G, _panelFg.B));
             var tileBg = new SolidColorBrush(WpfColor.FromArgb(20, _panelFg.R, _panelFg.G, _panelFg.B));
             var tileBorder = new SolidColorBrush(WpfColor.FromArgb(28, _panelFg.R, _panelFg.G, _panelFg.B));
-            var trackBg = new SolidColorBrush(WpfColor.FromArgb(32, _panelFg.R, _panelFg.G, _panelFg.B));
+            var trackBg = new SolidColorBrush(WpfColor.FromArgb(42, _panelFg.R, _panelFg.G, _panelFg.B));
 
             _dateText.Foreground = fgSoft;
             _timeText.Foreground = fgBrush;
@@ -1644,7 +1644,7 @@ namespace LiteDash
                 {
                     stack.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 13, FontWeight = FontWeights.Bold, Text = appItem.Name.Length > 0 ? appItem.Name.Substring(0, 1).ToUpperInvariant() : "A", HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 4), Tag = "fgSoft" });
                 }
-                stack.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 9, FontWeight = FontWeights.Medium, Text = appItem.Name, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, Tag = "fgSoft" });
+                stack.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 8.5, FontWeight = FontWeights.Medium, Text = appItem.Name, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 54, HorizontalAlignment = HorizontalAlignment.Center, Tag = "fgSoft" });
 
                 var removeBtn = new TextBlock { FontFamily = _uiFont, FontSize = 9, FontWeight = FontWeights.Bold, Text = "×", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -4, 0, 0), Visibility = Visibility.Collapsed, Cursor = System.Windows.Input.Cursors.Hand, Tag = "dim" };
                 removeBtn.MouseLeftButtonDown += (s, e) =>
