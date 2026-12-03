@@ -205,7 +205,6 @@ namespace LiteDash
         private TextBlock _hrDisplay, _minDisplay, _secDisplay;
         private System.Windows.Controls.TextBox _hrEditor, _minEditor, _secEditor;
         private TextBlock _btnStart;
-        private Border _boostPill;
         private TextBlock _boostBtn;
         private bool _isCleaning = false;
         private System.Windows.Shapes.Path _appsChevron;
@@ -395,7 +394,7 @@ namespace LiteDash
                 e.Handled = true;
                 Focus();
                 _forecastOpen = !_forecastOpen;
-                AnimateSection(_forecastWrap, _forecastOpen ? 56 : 0, _forecastOpen);
+                AnimateSection(_forecastWrap, _forecastOpen ? 64 : 0, _forecastOpen);
                 await FetchWeatherAsync();
             };
 
@@ -481,30 +480,9 @@ namespace LiteDash
             _mediaRow.Child = mediaGrid;
             _bodySection.Children.Add(_mediaRow);
 
-            // 3. System Vitals + always-visible Clean Temp pill
-            var vitalsHdrGrid = new Grid { Margin = new Thickness(0, 14, 0, 10) };
-            vitalsHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            vitalsHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var vitalsHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Text = "VITALS", VerticalAlignment = VerticalAlignment.Center, Tag = "hdr" };
-            _boostPill = new Border
-            {
-                CornerRadius = new CornerRadius(9),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(8, 2, 8, 2),
-                Cursor = System.Windows.Input.Cursors.Hand,
-                VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = "Clear temporary files to free disk space"
-            };
-            _boostBtn = new TextBlock { FontFamily = _uiFont, FontSize = 9, FontWeight = FontWeights.SemiBold, Text = "Clean Temp" };
-            _boostPill.Child = _boostBtn;
-            _boostPill.MouseEnter += (s, e) => { _boostPill.Opacity = 0.78; };
-            _boostPill.MouseLeave += (s, e) => { _boostPill.Opacity = 1.0; };
-            _boostPill.MouseLeftButtonDown += async (s, e) => { e.Handled = true; Focus(); await CleanTempAsync(); };
-            Grid.SetColumn(vitalsHdr, 0);
-            Grid.SetColumn(_boostPill, 1);
-            vitalsHdrGrid.Children.Add(vitalsHdr);
-            vitalsHdrGrid.Children.Add(_boostPill);
-            _bodySection.Children.Add(vitalsHdrGrid);
+            // 3. System Vitals (clean minimal header)
+            var vitalsHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 14, 0, 10), Text = "VITALS", Tag = "hdr" };
+            _bodySection.Children.Add(vitalsHdr);
 
             var vitalsGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
             for (int i = 0; i < 3; i++)
@@ -893,7 +871,12 @@ namespace LiteDash
             var actionsRow = new Grid { Margin = new Thickness(0, 14, 0, 0) };
             actionsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             actionsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var resetPos = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.Medium, Text = "Reset Position", Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
+            actionsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _boostBtn = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.SemiBold, Text = "Clean Temp", Cursor = System.Windows.Input.Cursors.Hand };
+            _boostBtn.MouseEnter += (s, e) => { _boostBtn.Opacity = 0.75; };
+            _boostBtn.MouseLeave += (s, e) => { _boostBtn.Opacity = 1.0; };
+            _boostBtn.MouseLeftButtonDown += async (s, e) => { e.Handled = true; await CleanTempAsync(); };
+            var resetPos = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.Medium, Text = "Reset Pos", Margin = new Thickness(0, 0, 14, 0), Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
             resetPos.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
@@ -903,10 +886,12 @@ namespace LiteDash
                 _settings.WindowTop = Top;
                 SaveSettings();
             };
-            var quitApp = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.SemiBold, Text = "Quit LiteDash", Cursor = System.Windows.Input.Cursors.Hand, Tag = "dim" };
+            var quitApp = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.SemiBold, Text = "Quit", Cursor = System.Windows.Input.Cursors.Hand, Tag = "dim" };
             quitApp.MouseLeftButtonDown += (s, e) => { e.Handled = true; if (_trayIcon != null) _trayIcon.Visible = false; System.Windows.Application.Current.Shutdown(); };
-            Grid.SetColumn(resetPos, 0);
-            Grid.SetColumn(quitApp, 1);
+            Grid.SetColumn(_boostBtn, 0);
+            Grid.SetColumn(resetPos, 1);
+            Grid.SetColumn(quitApp, 2);
+            actionsRow.Children.Add(_boostBtn);
             actionsRow.Children.Add(resetPos);
             actionsRow.Children.Add(quitApp);
             _settingsRoot.Children.Add(actionsRow);
@@ -1465,8 +1450,6 @@ namespace LiteDash
             _secEditor.CaretBrush = accBrush;
             _btnStart.Foreground = accBrush;
             _boostBtn.Foreground = accBrush;
-            _boostPill.Background = new SolidColorBrush(WpfColor.FromArgb(30, _panelAcc.R, _panelAcc.G, _panelAcc.B));
-            _boostPill.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(120, _panelAcc.R, _panelAcc.G, _panelAcc.B));
             _noteChevron.Stroke = fgBrush;
             _timerChevron.Stroke = fgBrush;
             _appsChevron.Stroke = fgBrush;
@@ -1723,17 +1706,17 @@ namespace LiteDash
                     string cond = WeatherLabel(code);
 
                     var daily = root.ContainsKey("daily") ? root["daily"] as Dictionary<string, object> : null;
-                    var days = daily != null && daily.ContainsKey("time") ? daily["time"] as object[] : null;
-                    var highs = daily != null && daily.ContainsKey("temperature_2m_max") ? daily["temperature_2m_max"] as object[] : null;
-                    var lows = daily != null && daily.ContainsKey("temperature_2m_min") ? daily["temperature_2m_min"] as object[] : null;
-                    var codes = daily != null && daily.ContainsKey("weather_code") ? daily["weather_code"] as object[] : null;
+                    var days = daily != null && daily.ContainsKey("time") ? daily["time"] as System.Collections.IList : null;
+                    var highs = daily != null && daily.ContainsKey("temperature_2m_max") ? daily["temperature_2m_max"] as System.Collections.IList : null;
+                    var lows = daily != null && daily.ContainsKey("temperature_2m_min") ? daily["temperature_2m_min"] as System.Collections.IList : null;
+                    var codes = daily != null && daily.ContainsKey("weather_code") ? daily["weather_code"] as System.Collections.IList : null;
 
                     Dispatcher.Invoke(() =>
                     {
                         _weatherMainText.Text = string.Format("{0}°C  {1}", temp, cond);
                         _weatherSubText.Text = string.Format("{0} · Feels {1}° · Wind {2} km/h", _settings.CityLabel, feels, wind);
 
-                        if (days != null && highs != null && lows != null && codes != null && days.Length >= 4)
+                        if (days != null && highs != null && lows != null && codes != null && days.Count >= 4)
                         {
                             _forecastGrid.Children.Clear();
                             for (int d = 1; d <= 3; d++)
