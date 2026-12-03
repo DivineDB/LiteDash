@@ -178,7 +178,6 @@ namespace LiteDash
 
         private TextBlock _weatherMainText;
         private TextBlock _weatherSubText;
-        private System.Windows.Controls.TextBox _cityEditor;
         private TextBlock _batPctText;
         private WpfRectangle _batFill;
         private System.Windows.Shapes.Path _batBolt;
@@ -382,52 +381,23 @@ namespace LiteDash
             root.Children.Add(MakeDivider());
 
             // 2. Weather + Battery
-            var weatherGrid = new Grid { Margin = new Thickness(0, 14, 0, 14), Background = hitBrush, Cursor = System.Windows.Input.Cursors.Hand };
-            weatherGrid.MouseLeftButtonDown += async (s, e) => { e.Handled = true; await FetchWeatherAsync(); };
-            weatherGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            weatherGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var weatherLeft = new StackPanel();
-            _weatherMainText = new TextBlock { FontFamily = _uiFont, FontSize = 14, FontWeight = FontWeights.SemiBold, Text = "Syncing...", ToolTip = "Click for 3-day forecast" };
-            _weatherMainText.MouseLeftButtonDown += async (s, e) =>
+            var weatherGrid = new Grid { Margin = new Thickness(0, 14, 0, 14), Background = hitBrush, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Click for 3-day forecast" };
+            weatherGrid.MouseLeftButtonDown += async (s, e) =>
             {
                 e.Handled = true;
                 Focus();
                 _forecastOpen = !_forecastOpen;
-                AnimateSection(_forecastWrap, _forecastOpen ? 64 : 0, _forecastOpen);
+                AnimateSection(_forecastWrap, _forecastOpen ? 70 : 0, _forecastOpen);
                 await FetchWeatherAsync();
             };
+            weatherGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            weatherGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var subGrid = new Grid { Margin = new Thickness(0, 3, 0, 0) };
-            _weatherSubText = new TextBlock { FontFamily = _uiFont, FontSize = 10, FontWeight = FontWeights.Medium, Text = _settings.CityLabel + " · Tap to set location" };
-            _cityEditor = new System.Windows.Controls.TextBox
-            {
-                FontFamily = _uiFont,
-                FontSize = 10.5,
-                BorderThickness = new Thickness(0),
-                Background = System.Windows.Media.Brushes.Transparent,
-                Visibility = Visibility.Collapsed
-            };
-            subGrid.MouseLeftButtonDown += (s, e) =>
-            {
-                e.Handled = true;
-                _cityEditor.Text = _settings.CityLabel;
-                _weatherSubText.Visibility = Visibility.Collapsed;
-                _cityEditor.Visibility = Visibility.Visible;
-                _cityEditor.Focus();
-                _cityEditor.SelectAll();
-            };
-            _cityEditor.LostFocus += async (s, e) => await CommitLocationAsync();
-            _cityEditor.KeyDown += async (s, e) =>
-            {
-                if (e.Key == Key.Enter) { e.Handled = true; await CommitLocationAsync(); }
-                else if (e.Key == Key.Escape) { _cityEditor.Visibility = Visibility.Collapsed; _weatherSubText.Visibility = Visibility.Visible; }
-            };
-            subGrid.Children.Add(_weatherSubText);
-            subGrid.Children.Add(_cityEditor);
-
+            var weatherLeft = new StackPanel();
+            _weatherMainText = new TextBlock { FontFamily = _uiFont, FontSize = 14, FontWeight = FontWeights.SemiBold, Text = "Syncing..." };
+            _weatherSubText = new TextBlock { FontFamily = _uiFont, FontSize = 10, FontWeight = FontWeights.Medium, Margin = new Thickness(0, 3, 0, 0), Text = _settings.CityLabel + " · Tap for forecast" };
             weatherLeft.Children.Add(_weatherMainText);
-            weatherLeft.Children.Add(subGrid);
+            weatherLeft.Children.Add(_weatherSubText);
             Grid.SetColumn(weatherLeft, 0);
 
             var batPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
@@ -962,10 +932,7 @@ namespace LiteDash
 
             if (!string.IsNullOrEmpty(newLoc) && !string.Equals(newLoc, _settings.CityLabel, StringComparison.OrdinalIgnoreCase))
             {
-                _cityEditor.Text = newLoc;
-                _cityEditor.Visibility = Visibility.Visible;
-                _weatherSubText.Visibility = Visibility.Collapsed;
-                await CommitLocationAsync();
+                await CommitLocationQueryAsync(newLoc);
             }
         }
 
@@ -1430,8 +1397,6 @@ namespace LiteDash
             _pickerSearch.CaretBrush = accBrush;
             _weatherMainText.Foreground = fgBrush;
             _weatherSubText.Foreground = fgSoft;
-            _cityEditor.Foreground = fgBrush;
-            _cityEditor.CaretBrush = accBrush;
             _batPctText.Foreground = fgBrush;
             _batBolt.Fill = accBrush;
             _cpuValText.Foreground = fgBrush;
@@ -1623,20 +1588,15 @@ namespace LiteDash
                     else if (tag == "track" && fe is Border) ((Border)fe).Background = trackBg;
                     else if (tag == "fgBorder" && fe is Border) ((Border)fe).BorderBrush = fgSoft;
                     else if (tag == "fgFill" && fe is Border) ((Border)fe).Background = fgSoft;
+                    else if (tag == "accStroke" && fe is System.Windows.Shapes.Path) ((System.Windows.Shapes.Path)fe).Stroke = fgSoft;
                 }
                 ApplyTaggedBrushes(child, fg, fgSoft, fgDim, div, tileBg, tileBorder, trackBg);
             }
         }
 
-        private async Task CommitLocationAsync()
+        private async Task CommitLocationQueryAsync(string query)
         {
-            if (_cityEditor.Visibility != Visibility.Visible) return;
-            string query = (_cityEditor.Text ?? "").Trim();
-            _cityEditor.Visibility = Visibility.Collapsed;
-            _weatherSubText.Visibility = Visibility.Visible;
-            if (string.IsNullOrEmpty(query) || string.Equals(query, _settings.CityLabel, StringComparison.OrdinalIgnoreCase))
-                return;
-
+            if (string.IsNullOrEmpty(query)) return;
             _weatherSubText.Text = "Searching " + query + "...";
             try
             {
@@ -1727,12 +1687,22 @@ namespace LiteDash
                                 string dayName = DateTime.TryParse(Convert.ToString(days[d]), out dt) ? dt.ToString("ddd").ToUpperInvariant() : ("D" + d);
                                 int hi = (int)Math.Round(Convert.ToDouble(highs[d]));
                                 int lo = (int)Math.Round(Convert.ToDouble(lows[d]));
-                                string dc = WeatherLabel(Convert.ToInt32(codes[d]));
-                                var card = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(6, 5, 6, 5), Tag = "tile" };
+                                int wCode = Convert.ToInt32(codes[d]);
+                                var card = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(6, 6, 6, 6), Tag = "tile" };
                                 var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
                                 sp.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 8, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, Text = dayName, Tag = "hdr" });
-                                sp.Children.Add(new TextBlock { FontFamily = _monoFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 1), Text = string.Format("{0}°/{1}°", hi, lo), Tag = "fgSoft" });
-                                sp.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 7.5, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Text = dc, Tag = "dim" });
+                                sp.Children.Add(new System.Windows.Shapes.Path
+                                {
+                                    Width = 15,
+                                    Height = 14,
+                                    Stretch = Stretch.Uniform,
+                                    StrokeThickness = 1.4,
+                                    HorizontalAlignment = HorizontalAlignment.Center,
+                                    Margin = new Thickness(0, 4, 0, 3),
+                                    Data = Geometry.Parse(WeatherIconPath(wCode)),
+                                    Tag = "accStroke"
+                                });
+                                sp.Children.Add(new TextBlock { FontFamily = _monoFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Text = string.Format("{0}°/{1}°", hi, lo), Tag = "fgSoft" });
                                 card.Child = sp;
                                 Grid.SetColumn(card, (d - 1) * 2);
                                 _forecastGrid.Children.Add(card);
@@ -1743,6 +1713,17 @@ namespace LiteDash
                 }
             }
             catch { }
+        }
+
+        private static string WeatherIconPath(int code)
+        {
+            if (code <= 1)
+                return "M 8,5.5 A 2.5,2.5 0 1 0 8,10.5 A 2.5,2.5 0 1 0 8,5.5 M 8,1.5 L 8,3 M 8,13 L 8,14.5 M 1.5,8 L 3,8 M 13,8 L 14.5,8 M 3.4,3.4 L 4.5,4.5 M 11.5,11.5 L 12.6,12.6 M 12.6,3.4 L 11.5,4.5 M 4.5,11.5 L 3.4,12.6";
+            if (code >= 95)
+                return "M 4.5,9.5 H 12.5 A 2.3,2.3 0 0 0 12.8,5.0 A 3.5,3.5 0 0 0 5.8,4.0 A 2.6,2.6 0 0 0 4.5,9.5 Z M 8.5,10 L 6.5,12.5 H 9 L 7.5,15";
+            if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82))
+                return "M 4.5,9.5 H 12.5 A 2.3,2.3 0 0 0 12.8,5.0 A 3.5,3.5 0 0 0 5.8,4.0 A 2.6,2.6 0 0 0 4.5,9.5 Z M 6,11.5 L 5,14 M 10,11.5 L 9,14";
+            return "M 4.5,11.5 H 12.5 A 2.5,2.5 0 0 0 12.8,6.6 A 3.8,3.8 0 0 0 5.6,5.5 A 2.8,2.8 0 0 0 4.5,11.5 Z";
         }
 
         private static string WeatherLabel(int code)
