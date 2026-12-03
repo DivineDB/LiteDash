@@ -208,8 +208,14 @@ namespace LiteDash
             ResizeMode = ResizeMode.NoResize;
 
             double workW = SystemParameters.WorkArea.Width;
-            Left = _settings.WindowLeft >= 0 ? _settings.WindowLeft : Math.Max(16, workW - 322);
-            Top = _settings.WindowTop >= 0 ? _settings.WindowTop : 48;
+            double left = _settings.WindowLeft >= 0 ? _settings.WindowLeft : Math.Max(16, workW - 322);
+            double top = _settings.WindowTop >= 0 ? _settings.WindowTop : 48;
+            double vLeft = SystemParameters.VirtualScreenLeft;
+            double vTop = SystemParameters.VirtualScreenTop;
+            double vRight = vLeft + SystemParameters.VirtualScreenWidth - 300;
+            double vBottom = vTop + SystemParameters.VirtualScreenHeight - 120;
+            Left = Math.Max(vLeft, Math.Min(vRight, left));
+            Top = Math.Max(vTop, Math.Min(vBottom, top));
 
             BuildUI();
             SetupTray();
@@ -789,7 +795,12 @@ namespace LiteDash
                 if (_timerSeconds <= 0)
                 {
                     _timerRunning = false;
-                    try { new System.Media.SoundPlayer(@"C:\Windows\media\tada.wav").Play(); } catch { }
+                    try
+                    {
+                        string wav = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Media\tada.wav");
+                        if (File.Exists(wav)) new System.Media.SoundPlayer(wav).Play();
+                    }
+                    catch { }
                 }
                 UpdateTimerUI();
             }
@@ -824,7 +835,8 @@ namespace LiteDash
 
             try
             {
-                var drive = new DriveInfo("C");
+                string sysRoot = System.IO.Path.GetPathRoot(Environment.SystemDirectory);
+                var drive = new DriveInfo(sysRoot);
                 int usedPct = (int)Math.Round(100.0 * (drive.TotalSize - drive.TotalFreeSpace) / drive.TotalSize);
                 _ssdValText.Text = usedPct + "%";
                 _ssdBar.Width = Math.Max(2, 56.0 * usedPct / 100.0);
@@ -1148,19 +1160,24 @@ namespace LiteDash
         [STAThread]
         public static void Main()
         {
-            System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072 | (System.Net.SecurityProtocolType)768;
-            string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LiteDash");
-            string path = System.IO.Path.Combine(dir, "settings.json");
-            AppSettings settings = new AppSettings();
-            try
+            bool createdNew;
+            using (var mutex = new System.Threading.Mutex(true, "LiteDash_SingleInstance_Mutex", out createdNew))
             {
-                if (File.Exists(path))
-                    settings = new JavaScriptSerializer().Deserialize<AppSettings>(File.ReadAllText(path)) ?? new AppSettings();
-            }
-            catch { }
+                if (!createdNew) return;
+                System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072 | (System.Net.SecurityProtocolType)768;
+                string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LiteDash");
+                string path = System.IO.Path.Combine(dir, "settings.json");
+                AppSettings settings = new AppSettings();
+                try
+                {
+                    if (File.Exists(path))
+                        settings = new JavaScriptSerializer().Deserialize<AppSettings>(File.ReadAllText(path)) ?? new AppSettings();
+                }
+                catch { }
 
-            var app = new System.Windows.Application();
-            app.Run(new LiteDashWindow(settings, path));
+                var app = new System.Windows.Application();
+                app.Run(new LiteDashWindow(settings, path));
+            }
         }
     }
 }
