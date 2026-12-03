@@ -710,8 +710,8 @@ namespace LiteDash
             _compactTimerTrack = new Border
             {
                 Height = 2,
-                Margin = new Thickness(-4, -21, -4, 0),
-                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(-4, 0, -4, -19),
+                VerticalAlignment = VerticalAlignment.Bottom,
                 CornerRadius = new CornerRadius(1),
                 IsHitTestVisible = false,
                 Visibility = Visibility.Collapsed,
