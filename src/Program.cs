@@ -189,8 +189,13 @@ namespace LiteDash
         private System.Windows.Shapes.Path _appsChevron;
         private Border _appsContentWrap;
         private System.Windows.Controls.Primitives.UniformGrid _appsGrid;
+        private Border _noteCard;
+        private TextBlock _btnPlus;
+        private TextBlock _btnReset;
         private StackPanel _pickerRoot;
         private StackPanel _pickerList;
+        private System.Windows.Controls.TextBox _pickerSearch;
+        private List<KeyValuePair<string, string>> _allShortcuts = new List<KeyValuePair<string, string>>();
 
         private int _timerSeconds = 300;
         private int _timerTotal = 300;
@@ -323,6 +328,8 @@ namespace LiteDash
                 Data = Geometry.Parse("M 12,15.5 A 3.5,3.5 0 1 1 12,8.5 A 3.5,3.5 0 1 1 12,15.5 M 19.4,15 A 1.65,1.65 0 0 0 19.7,16.8 L 19.8,16.9 A 2,2 0 1 1 17,19.7 L 16.9,19.6 A 1.65,1.65 0 0 0 15,19.3 A 1.65,1.65 0 0 0 14,20.8 V 21 A 2,2 0 1 1 10,21 V 20.9 A 1.65,1.65 0 0 0 9,19.4 A 1.65,1.65 0 0 0 7.2,19.7 L 7.1,19.8 A 2,2 0 1 1 4.3,17 L 4.4,16.9 A 1.65,1.65 0 0 0 4.7,15 A 1.65,1.65 0 0 0 3.2,14 H 3 A 2,2 0 1 1 3,10 H 3.1 A 1.65,1.65 0 0 0 4.6,9 A 1.65,1.65 0 0 0 4.3,7.2 L 4.2,7.1 A 2,2 0 1 1 7,4.3 L 7.1,4.4 A 1.65,1.65 0 0 0 9,4.7 H 9 A 1.65,1.65 0 0 0 10,3.2 V 3 A 2,2 0 1 1 14,3 V 3.1 A 1.65,1.65 0 0 0 15,4.6 A 1.65,1.65 0 0 0 16.8,4.3 L 16.9,4.2 A 2,2 0 1 1 19.7,7 L 19.6,7.1 A 1.65,1.65 0 0 0 19.3,9 V 9 A 1.65,1.65 0 0 0 20.8,10 H 21 A 2,2 0 1 1 21,14 H 20.9 A 1.65,1.65 0 0 0 19.4,15 Z")
             };
             settingsBtn.Child = _settingsIcon;
+            settingsBtn.MouseEnter += (s, e) => { settingsBtn.Opacity = 0.7; };
+            settingsBtn.MouseLeave += (s, e) => { settingsBtn.Opacity = 1.0; };
             settingsBtn.MouseLeftButtonDown += (s, e) => { e.Handled = true; Keyboard.ClearFocus(); Focus(); OpenSettingsView(); };
             Grid.SetColumn(settingsBtn, 1);
 
@@ -441,6 +448,8 @@ namespace LiteDash
             Grid.SetColumn(_noteChevron, 1);
             noteHdrGrid.Children.Add(noteHdr);
             noteHdrGrid.Children.Add(_noteChevron);
+            noteHdrGrid.MouseEnter += (s, e) => { noteHdrGrid.Opacity = 0.75; };
+            noteHdrGrid.MouseLeave += (s, e) => { noteHdrGrid.Opacity = 1.0; };
             noteHdrGrid.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
@@ -455,8 +464,8 @@ namespace LiteDash
             root.Children.Add(noteHdrGrid);
 
             _noteContentWrap = new Border { Height = _settings.NoteOpen ? 124 : 0, ClipToBounds = true, Margin = new Thickness(0, 8, 0, 0) };
-            var noteCard = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(12, 10, 12, 10), Height = 112, Cursor = System.Windows.Input.Cursors.IBeam };
-            noteCard.Tag = "tile";
+            _noteCard = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(12, 10, 12, 10), Height = 112, Cursor = System.Windows.Input.Cursors.IBeam };
+            _noteCard.Tag = "tile";
             var noteInner = new Grid();
             _noteDisplay = new TextBlock { FontFamily = _uiFont, FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
             UpdateNoteDisplay();
@@ -470,12 +479,13 @@ namespace LiteDash
                 Background = System.Windows.Media.Brushes.Transparent,
                 Visibility = Visibility.Collapsed
             };
-            noteCard.MouseLeftButtonDown += (s, e) =>
+            _noteCard.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
                 _noteEditor.Text = _settings.NoteText;
                 _noteDisplay.Visibility = Visibility.Collapsed;
                 _noteEditor.Visibility = Visibility.Visible;
+                _noteCard.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(160, _panelAcc.R, _panelAcc.G, _panelAcc.B));
                 _noteEditor.Focus();
                 _noteEditor.CaretIndex = _noteEditor.Text.Length;
             };
@@ -483,12 +493,12 @@ namespace LiteDash
             _noteEditor.KeyDown += (s, e) =>
             {
                 if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { e.Handled = true; CommitNote(); }
-                else if (e.Key == Key.Escape) { _noteEditor.Visibility = Visibility.Collapsed; _noteDisplay.Visibility = Visibility.Visible; }
+                else if (e.Key == Key.Escape) { _noteEditor.Visibility = Visibility.Collapsed; _noteDisplay.Visibility = Visibility.Visible; _noteCard.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(26, _panelFg.R, _panelFg.G, _panelFg.B)); }
             };
             noteInner.Children.Add(_noteDisplay);
             noteInner.Children.Add(_noteEditor);
-            noteCard.Child = noteInner;
-            _noteContentWrap.Child = noteCard;
+            _noteCard.Child = noteInner;
+            _noteContentWrap.Child = _noteCard;
             root.Children.Add(_noteContentWrap);
             root.Children.Add(MakeDivider());
 
@@ -503,6 +513,8 @@ namespace LiteDash
             Grid.SetColumn(_timerChevron, 1);
             timerHdrGrid.Children.Add(timerHdr);
             timerHdrGrid.Children.Add(_timerChevron);
+            timerHdrGrid.MouseEnter += (s, e) => { timerHdrGrid.Opacity = 0.75; };
+            timerHdrGrid.MouseLeave += (s, e) => { timerHdrGrid.Opacity = 1.0; };
             timerHdrGrid.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
@@ -533,14 +545,18 @@ namespace LiteDash
 
             var btnRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 10) };
             _btnStart = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "Start", Margin = new Thickness(0, 0, 12, 0), Cursor = System.Windows.Input.Cursors.Hand };
+            _btnStart.MouseEnter += (s, e) => { _btnStart.Opacity = 0.75; };
+            _btnStart.MouseLeave += (s, e) => { _btnStart.Opacity = 1.0; };
             _btnStart.MouseLeftButtonDown += (s, e) => { e.Handled = true; CommitAllTimerParts(); Keyboard.ClearFocus(); Focus(); _timerRunning = !_timerRunning; UpdateTimerUI(); };
-            var btnPlus = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "+1m", Margin = new Thickness(0, 0, 12, 0), Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
-            btnPlus.MouseLeftButtonDown += (s, e) => { e.Handled = true; if (_timerRunning) return; CommitAllTimerParts(); Keyboard.ClearFocus(); Focus(); _timerSeconds += 60; _timerTotal = _timerSeconds; UpdateTimerUI(); };
-            var btnReset = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "Reset", Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
-            btnReset.MouseLeftButtonDown += (s, e) => { e.Handled = true; CommitAllTimerParts(); Keyboard.ClearFocus(); Focus(); _timerRunning = false; _timerSeconds = _timerTotal; UpdateTimerUI(); };
+            _btnPlus = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "+1m", Margin = new Thickness(0, 0, 12, 0), Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
+            _btnPlus.MouseLeftButtonDown += (s, e) => { e.Handled = true; if (_timerRunning) return; CommitAllTimerParts(); Keyboard.ClearFocus(); Focus(); _timerSeconds += 60; _timerTotal = _timerSeconds; UpdateTimerUI(); };
+            _btnReset = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "Reset", Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
+            _btnReset.MouseEnter += (s, e) => { _btnReset.Opacity = 0.75; };
+            _btnReset.MouseLeave += (s, e) => { _btnReset.Opacity = 1.0; };
+            _btnReset.MouseLeftButtonDown += (s, e) => { e.Handled = true; CommitAllTimerParts(); Keyboard.ClearFocus(); Focus(); _timerRunning = false; _timerSeconds = _timerTotal; UpdateTimerUI(); };
             btnRow.Children.Add(_btnStart);
-            btnRow.Children.Add(btnPlus);
-            btnRow.Children.Add(btnReset);
+            btnRow.Children.Add(_btnPlus);
+            btnRow.Children.Add(_btnReset);
             Grid.SetColumn(btnRow, 2);
 
             timerRow.Children.Add(digitsPanel);
@@ -561,6 +577,8 @@ namespace LiteDash
             Grid.SetColumn(_appsChevron, 1);
             appsHdrGrid.Children.Add(appsHdr);
             appsHdrGrid.Children.Add(_appsChevron);
+            appsHdrGrid.MouseEnter += (s, e) => { appsHdrGrid.Opacity = 0.75; };
+            appsHdrGrid.MouseLeave += (s, e) => { appsHdrGrid.Opacity = 1.0; };
             appsHdrGrid.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
@@ -617,8 +635,14 @@ namespace LiteDash
             _pickerRoot.Children.Add(hdrGrid);
             _pickerRoot.Children.Add(MakeDivider());
 
-            _pickerList = new StackPanel { Margin = new Thickness(0, 8, 0, 8) };
-            var scroll = new ScrollViewer { MaxHeight = 290, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _pickerList };
+            _pickerSearch = MakeSettingsInput();
+            _pickerSearch.TextChanged += (s, e) => RenderPickerList(_pickerSearch.Text);
+            var searchWrap = WrapSettingsInput(_pickerSearch);
+            searchWrap.Margin = new Thickness(0, 10, 0, 4);
+            _pickerRoot.Children.Add(searchWrap);
+
+            _pickerList = new StackPanel { Margin = new Thickness(0, 4, 0, 8) };
+            var scroll = new ScrollViewer { MaxHeight = 250, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _pickerList };
             _pickerRoot.Children.Add(scroll);
             _pickerRoot.Children.Add(MakeDivider());
 
@@ -643,7 +667,6 @@ namespace LiteDash
 
         private void OpenPickerView()
         {
-            _pickerList.Children.Clear();
             var shortcuts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var dirs = new[]
             {
@@ -666,10 +689,26 @@ namespace LiteDash
                 catch { }
             }
 
-            var sorted = new List<KeyValuePair<string, string>>(shortcuts);
-            sorted.Sort((a, b) => string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase));
-            foreach (var kv in sorted)
+            _allShortcuts = new List<KeyValuePair<string, string>>(shortcuts);
+            _allShortcuts.Sort((a, b) => string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase));
+            _pickerSearch.Text = "";
+            RenderPickerList("");
+
+            _mainRoot.Visibility = Visibility.Collapsed;
+            _pickerRoot.Opacity = 0;
+            _pickerRoot.Visibility = Visibility.Visible;
+            ApplyTheme();
+            _pickerRoot.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            _pickerSearch.Focus();
+        }
+
+        private void RenderPickerList(string filter)
+        {
+            _pickerList.Children.Clear();
+            string q = (filter ?? "").Trim();
+            foreach (var kv in _allShortcuts)
             {
+                if (!string.IsNullOrEmpty(q) && kv.Key.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 string appName = kv.Key;
                 string appPath = kv.Value;
                 var row = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 4), Cursor = System.Windows.Input.Cursors.Hand, Tag = "tile" };
@@ -683,12 +722,7 @@ namespace LiteDash
                 row.MouseLeftButtonDown += (s, e) => { e.Handled = true; AddAppPath(appPath); ClosePickerView(); };
                 _pickerList.Children.Add(row);
             }
-
-            _mainRoot.Visibility = Visibility.Collapsed;
-            _pickerRoot.Opacity = 0;
-            _pickerRoot.Visibility = Visibility.Visible;
             ApplyTheme();
-            _pickerRoot.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         }
 
         private void ClosePickerView()
@@ -882,6 +916,7 @@ namespace LiteDash
             UpdateNoteDisplay();
             _noteEditor.Visibility = Visibility.Collapsed;
             _noteDisplay.Visibility = Visibility.Visible;
+            _noteCard.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(26, _panelFg.R, _panelFg.G, _panelFg.B));
             Keyboard.ClearFocus();
             SaveSettings();
         }
@@ -1000,10 +1035,18 @@ namespace LiteDash
             _minDisplay.Text = m.ToString("D2");
             _secDisplay.Text = s.ToString("D2");
             _btnStart.Text = _timerRunning ? "Pause" : "Start";
+            _btnPlus.Opacity = _timerRunning ? 0.35 : 1.0;
+            _btnPlus.Cursor = _timerRunning ? System.Windows.Input.Cursors.Arrow : System.Windows.Input.Cursors.Hand;
             var segCursor = _timerRunning ? System.Windows.Input.Cursors.Arrow : System.Windows.Input.Cursors.IBeam;
             if (_hrDisplay.Parent is FrameworkElement) ((FrameworkElement)_hrDisplay.Parent).Cursor = segCursor;
             if (_minDisplay.Parent is FrameworkElement) ((FrameworkElement)_minDisplay.Parent).Cursor = segCursor;
             if (_secDisplay.Parent is FrameworkElement) ((FrameworkElement)_secDisplay.Parent).Cursor = segCursor;
+        }
+
+        private static void AnimateBar(Border bar, double toWidth)
+        {
+            var anim = new DoubleAnimation(Math.Max(2, toWidth), TimeSpan.FromMilliseconds(280)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            bar.BeginAnimation(FrameworkElement.WidthProperty, anim);
         }
 
         private void UpdateVitals()
@@ -1011,20 +1054,23 @@ namespace LiteDash
             int cpu = _cpuCounter != null ? (int)Math.Round(_cpuCounter.NextValue()) : 0;
             cpu = Math.Max(0, Math.Min(100, cpu));
             _cpuValText.Text = cpu + "%";
-            _cpuBar.Width = Math.Max(2, 56.0 * cpu / 100.0);
+            AnimateBar(_cpuBar, 56.0 * cpu / 100.0);
 
             var mem = new NativeMethods.MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf(typeof(NativeMethods.MEMORYSTATUSEX)) };
             int ram = NativeMethods.GlobalMemoryStatusEx(ref mem) ? (int)mem.dwMemoryLoad : 0;
             _ramValText.Text = ram + "%";
-            _ramBar.Width = Math.Max(2, 56.0 * ram / 100.0);
+            AnimateBar(_ramBar, 56.0 * ram / 100.0);
 
             try
             {
                 string sysRoot = System.IO.Path.GetPathRoot(Environment.SystemDirectory);
                 var drive = new DriveInfo(sysRoot);
                 int usedPct = (int)Math.Round(100.0 * (drive.TotalSize - drive.TotalFreeSpace) / drive.TotalSize);
+                double freeGb = drive.TotalFreeSpace / (1024.0 * 1024.0 * 1024.0);
+                double totalGb = drive.TotalSize / (1024.0 * 1024.0 * 1024.0);
                 _ssdValText.Text = usedPct + "%";
-                _ssdBar.Width = Math.Max(2, 56.0 * usedPct / 100.0);
+                _ssdTile.ToolTip = string.Format("{0:0.0} GB free of {1:0.0} GB — Click to clean temp", freeGb, totalGb);
+                AnimateBar(_ssdBar, 56.0 * usedPct / 100.0);
             }
             catch { }
 
@@ -1123,6 +1169,8 @@ namespace LiteDash
             _setNameBox.CaretBrush = accBrush;
             _setLocBox.Foreground = fgBrush;
             _setLocBox.CaretBrush = accBrush;
+            _pickerSearch.Foreground = fgBrush;
+            _pickerSearch.CaretBrush = accBrush;
             _weatherMainText.Foreground = fgBrush;
             _weatherSubText.Foreground = fgSoft;
             _cityEditor.Foreground = fgBrush;
