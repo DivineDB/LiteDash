@@ -4,7 +4,7 @@
 
 <h1 align="center">LiteDash</h1>
 
-| Warm Wallpaper (Collapsed) | Adaptive Dark Glass (Compact) |
+| Warm Wallpaper (Adaptive Amber) | Adaptive Dark Glass (Compact) |
 | :---: | :---: |
 | ![LiteDash Warm](assets/preview-warm.jpg) | ![LiteDash Dark](assets/preview-dark.jpg) |
 
