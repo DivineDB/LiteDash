@@ -293,6 +293,11 @@ namespace LiteDash
             };
 
             Focusable = true;
+            Deactivated += (s, e) =>
+            {
+                if (_noteEditor != null && _noteEditor.Visibility == Visibility.Visible) CommitNote();
+                CommitAllTimerParts();
+            };
             MouseLeftButtonDown += (s, e) =>
             {
                 if (e.ButtonState == MouseButtonState.Pressed && !(e.OriginalSource is System.Windows.Controls.TextBox))
