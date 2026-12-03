@@ -701,21 +701,19 @@ namespace LiteDash
             _compactTimerScale = new ScaleTransform(1, 1);
             _compactTimerFill = new Border
             {
-                Height = 2.5,
-                CornerRadius = new CornerRadius(1.25),
+                Height = 1,
+                CornerRadius = new CornerRadius(0.5),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 RenderTransformOrigin = new WpfPoint(0, 0.5),
                 RenderTransform = _compactTimerScale
             };
             _compactTimerTrack = new Border
             {
-                Height = 2.5,
-                Margin = new Thickness(-12, -24, -12, 0),
+                Height = 1,
+                Margin = new Thickness(-4, -24, -4, 0),
                 VerticalAlignment = VerticalAlignment.Top,
-                CornerRadius = new CornerRadius(1.25),
                 IsHitTestVisible = false,
                 Visibility = Visibility.Collapsed,
-                Tag = "track",
                 Child = _compactTimerFill
             };
             shellGrid.Children.Add(_compactTimerTrack);
@@ -1488,7 +1486,7 @@ namespace LiteDash
             if (!show) return;
 
             double frac = Math.Max(0.0, Math.Min(1.0, (double)_timerSeconds / _timerTotal));
-            _compactTimerFill.Background = new SolidColorBrush(_panelAcc);
+            _compactTimerFill.Background = new SolidColorBrush(WpfColor.FromArgb(135, _panelAcc.R, _panelAcc.G, _panelAcc.B));
             _compactTimerScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(frac, TimeSpan.FromMilliseconds(900)));
         }
 
@@ -1651,7 +1649,7 @@ namespace LiteDash
             _timerChevron.Stroke = fgBrush;
             _appsChevron.Stroke = fgBrush;
             if (_opFill != null) _opFill.Background = accBrush;
-            if (_compactTimerFill != null) _compactTimerFill.Background = accBrush;
+            if (_compactTimerFill != null) _compactTimerFill.Background = new SolidColorBrush(WpfColor.FromArgb(135, _panelAcc.R, _panelAcc.G, _panelAcc.B));
             SetToggleState(_set24hToggle, _set24hToggle != null && _set24hToggle.IsChecked, false);
             SetToggleState(_setDragToggle, _setDragToggle != null && _setDragToggle.IsChecked, false);
             SetToggleState(_setCompactToggle, _setCompactToggle != null && _setCompactToggle.IsChecked, false);
