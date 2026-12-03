@@ -31,7 +31,7 @@ namespace LiteDash
         public string CityLabel = "Gwalior";
         public double Latitude = 26.2183;
         public double Longitude = 78.1828;
-        public string NoteText = "MOMENTUM";
+        public string NoteText = "";
         public double WindowLeft = -1;
         public double WindowTop = 48;
         public bool NoteOpen = false;
@@ -146,6 +146,8 @@ namespace LiteDash
         private TextBlock _timeText;
         private TextBlock _ampmText;
         private TextBlock _greetingText;
+        private System.Windows.Controls.TextBox _nameEditor;
+        private Border _greetingWrap;
 
         private TextBlock _weatherMainText;
         private TextBlock _weatherSubText;
@@ -166,7 +168,6 @@ namespace LiteDash
         private TextBlock _hrDisplay, _minDisplay, _secDisplay;
         private System.Windows.Controls.TextBox _hrEditor, _minEditor, _secEditor;
         private TextBlock _btnStart;
-        private Border _timerProgressFill;
 
         private int _timerSeconds = 300;
         private int _timerTotal = 300;
@@ -214,10 +215,12 @@ namespace LiteDash
                     NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
             };
 
+            Focusable = true;
             MouseLeftButtonDown += (s, e) =>
             {
                 if (e.ButtonState == MouseButtonState.Pressed && !(e.OriginalSource is System.Windows.Controls.TextBox))
                 {
+                    Focus();
                     try { DragMove(); } catch { }
                     _settings.WindowLeft = Left;
                     _settings.WindowTop = Top;
@@ -281,12 +284,40 @@ namespace LiteDash
             clockRow.Children.Add(_ampmText);
             root.Children.Add(clockRow);
 
-            _greetingText = new TextBlock { FontFamily = _uiFont, FontSize = 13, FontWeight = FontWeights.Normal, Margin = new Thickness(0, 0, 0, 14) };
-            root.Children.Add(_greetingText);
+            var hitBrush = new SolidColorBrush(WpfColor.FromArgb(1, 0, 0, 0));
+            _greetingWrap = new Border { Background = hitBrush, Margin = new Thickness(0, 0, 0, 14), Cursor = System.Windows.Input.Cursors.Hand };
+            var greetGrid = new Grid();
+            _greetingText = new TextBlock { FontFamily = _uiFont, FontSize = 13, FontWeight = FontWeights.Normal };
+            _nameEditor = new System.Windows.Controls.TextBox
+            {
+                FontFamily = _uiFont,
+                FontSize = 13,
+                BorderThickness = new Thickness(0),
+                Background = System.Windows.Media.Brushes.Transparent,
+                Visibility = Visibility.Collapsed
+            };
+            _greetingWrap.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                _nameEditor.Text = _settings.UserName;
+                _greetingText.Visibility = Visibility.Collapsed;
+                _nameEditor.Visibility = Visibility.Visible;
+                _nameEditor.Focus();
+                _nameEditor.SelectAll();
+            };
+            _nameEditor.LostFocus += (s, e) => CommitName();
+            _nameEditor.KeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Enter) { e.Handled = true; CommitName(); }
+                else if (e.Key == Key.Escape) { _nameEditor.Visibility = Visibility.Collapsed; _greetingText.Visibility = Visibility.Visible; }
+            };
+            greetGrid.Children.Add(_greetingText);
+            greetGrid.Children.Add(_nameEditor);
+            _greetingWrap.Child = greetGrid;
+            root.Children.Add(_greetingWrap);
             root.Children.Add(MakeDivider());
 
             // 2. Weather + Battery
-            var hitBrush = new SolidColorBrush(WpfColor.FromArgb(1, 0, 0, 0));
             var weatherGrid = new Grid { Margin = new Thickness(0, 14, 0, 14), Background = hitBrush, Cursor = System.Windows.Input.Cursors.Hand };
             weatherGrid.MouseLeftButtonDown += async (s, e) => { e.Handled = true; await FetchWeatherAsync(); };
             weatherGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -364,7 +395,8 @@ namespace LiteDash
             var noteCard = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(12, 10, 12, 10), Height = 112, Cursor = System.Windows.Input.Cursors.IBeam };
             noteCard.Tag = "tile";
             var noteInner = new Grid();
-            _noteDisplay = new TextBlock { FontFamily = _uiFont, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Text = _settings.NoteText };
+            _noteDisplay = new TextBlock { FontFamily = _uiFont, FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
+            UpdateNoteDisplay();
             _noteEditor = new System.Windows.Controls.TextBox
             {
                 FontFamily = _uiFont,
@@ -413,12 +445,12 @@ namespace LiteDash
                 e.Handled = true;
                 _settings.TimerOpen = !_settings.TimerOpen;
                 SaveSettings();
-                AnimateSection(_timerContentWrap, _settings.TimerOpen ? 76 : 0);
+                AnimateSection(_timerContentWrap, _settings.TimerOpen ? 56 : 0);
                 UpdateChevron(_timerChevron, _settings.TimerOpen);
             };
             root.Children.Add(timerHdrGrid);
 
-            _timerContentWrap = new Border { Height = _settings.TimerOpen ? 76 : 0, ClipToBounds = true, Margin = new Thickness(0, 10, 0, 0) };
+            _timerContentWrap = new Border { Height = _settings.TimerOpen ? 56 : 0, ClipToBounds = true, Margin = new Thickness(0, 10, 0, 0) };
             var timerStack = new StackPanel();
             var timerRow = new Grid();
             timerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -435,11 +467,11 @@ namespace LiteDash
 
             var btnRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 10) };
             _btnStart = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "Start", Margin = new Thickness(0, 0, 12, 0), Cursor = System.Windows.Input.Cursors.Hand };
-            _btnStart.MouseLeftButtonDown += (s, e) => { e.Handled = true; _timerRunning = !_timerRunning; UpdateTimerUI(); };
+            _btnStart.MouseLeftButtonDown += (s, e) => { e.Handled = true; Focus(); _timerRunning = !_timerRunning; UpdateTimerUI(); };
             var btnPlus = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "+1m", Margin = new Thickness(0, 0, 12, 0), Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
-            btnPlus.MouseLeftButtonDown += (s, e) => { e.Handled = true; _timerRunning = false; _timerSeconds += 60; _timerTotal = _timerSeconds; UpdateTimerUI(); };
+            btnPlus.MouseLeftButtonDown += (s, e) => { e.Handled = true; Focus(); _timerRunning = false; _timerSeconds += 60; _timerTotal = _timerSeconds; UpdateTimerUI(); };
             var btnReset = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "Reset", Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
-            btnReset.MouseLeftButtonDown += (s, e) => { e.Handled = true; _timerRunning = false; _timerSeconds = _timerTotal; UpdateTimerUI(); };
+            btnReset.MouseLeftButtonDown += (s, e) => { e.Handled = true; Focus(); _timerRunning = false; _timerSeconds = _timerTotal; UpdateTimerUI(); };
             btnRow.Children.Add(_btnStart);
             btnRow.Children.Add(btnPlus);
             btnRow.Children.Add(btnReset);
@@ -448,11 +480,6 @@ namespace LiteDash
             timerRow.Children.Add(digitsPanel);
             timerRow.Children.Add(btnRow);
             timerStack.Children.Add(timerRow);
-
-            var progTrack = new Border { Height = 2.5, CornerRadius = new CornerRadius(1.25), Margin = new Thickness(0, 6, 0, 0), Tag = "track" };
-            _timerProgressFill = new Border { Height = 2.5, CornerRadius = new CornerRadius(1.25), HorizontalAlignment = HorizontalAlignment.Left, Width = 250 };
-            progTrack.Child = _timerProgressFill;
-            timerStack.Children.Add(progTrack);
 
             _timerContentWrap.Child = timerStack;
             root.Children.Add(_timerContentWrap);
@@ -503,11 +530,31 @@ namespace LiteDash
             return stack;
         }
 
+        private void CommitName()
+        {
+            if (_nameEditor.Visibility != Visibility.Visible) return;
+            string val = (_nameEditor.Text ?? "").Trim();
+            if (!string.IsNullOrEmpty(val)) _settings.UserName = val;
+            _nameEditor.Visibility = Visibility.Collapsed;
+            _greetingText.Visibility = Visibility.Visible;
+            SaveSettings();
+            OnSecondTick();
+        }
+
+        private void UpdateNoteDisplay()
+        {
+            bool empty = string.IsNullOrWhiteSpace(_settings.NoteText);
+            _noteDisplay.Text = empty ? "Click to write a note..." : _settings.NoteText;
+            _noteDisplay.Foreground = new SolidColorBrush(empty
+                ? WpfColor.FromArgb(145, _panelFg.R, _panelFg.G, _panelFg.B)
+                : _panelFg);
+        }
+
         private void CommitNote()
         {
             if (_noteEditor.Visibility != Visibility.Visible) return;
-            _settings.NoteText = _noteEditor.Text ?? "";
-            _noteDisplay.Text = string.IsNullOrWhiteSpace(_settings.NoteText) ? "Click to add a note..." : _settings.NoteText;
+            _settings.NoteText = (_noteEditor.Text ?? "").Trim();
+            UpdateNoteDisplay();
             _noteEditor.Visibility = Visibility.Collapsed;
             _noteDisplay.Visibility = Visibility.Visible;
             SaveSettings();
@@ -610,8 +657,6 @@ namespace LiteDash
             _minDisplay.Text = m.ToString("D2");
             _secDisplay.Text = s.ToString("D2");
             _btnStart.Text = _timerRunning ? "Pause" : "Start";
-            double ratio = _timerTotal > 0 ? Math.Max(0, Math.Min(1, (double)_timerSeconds / _timerTotal)) : 0;
-            _timerProgressFill.Width = Math.Max(2, 250 * ratio);
         }
 
         private void UpdateVitals()
@@ -725,6 +770,8 @@ namespace LiteDash
             _timeText.Foreground = fgBrush;
             _ampmText.Foreground = accBrush;
             _greetingText.Foreground = fgSoft;
+            _nameEditor.Foreground = fgBrush;
+            _nameEditor.CaretBrush = accBrush;
             _weatherMainText.Foreground = fgBrush;
             _weatherSubText.Foreground = fgSoft;
             _batPctText.Foreground = fgBrush;
@@ -735,17 +782,19 @@ namespace LiteDash
             _cpuBar.Background = accBrush;
             _ramBar.Background = accBrush;
             _ssdBar.Background = accBrush;
-            _noteDisplay.Foreground = fgBrush;
+            UpdateNoteDisplay();
             _noteEditor.Foreground = fgBrush;
             _noteEditor.CaretBrush = accBrush;
             _hrDisplay.Foreground = fgBrush;
             _minDisplay.Foreground = fgBrush;
             _secDisplay.Foreground = fgBrush;
             _hrEditor.Foreground = fgBrush;
+            _hrEditor.CaretBrush = accBrush;
             _minEditor.Foreground = fgBrush;
+            _minEditor.CaretBrush = accBrush;
             _secEditor.Foreground = fgBrush;
+            _secEditor.CaretBrush = accBrush;
             _btnStart.Foreground = accBrush;
-            _timerProgressFill.Background = accBrush;
             _noteChevron.Stroke = fgBrush;
             _timerChevron.Stroke = fgBrush;
 
