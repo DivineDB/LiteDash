@@ -288,7 +288,7 @@ namespace LiteDash
             // 2. Weather + Battery
             var hitBrush = new SolidColorBrush(WpfColor.FromArgb(1, 0, 0, 0));
             var weatherGrid = new Grid { Margin = new Thickness(0, 14, 0, 14), Background = hitBrush, Cursor = System.Windows.Input.Cursors.Hand };
-            weatherGrid.MouseLeftButtonUp += async (s, e) => { e.Handled = true; await FetchWeatherAsync(); };
+            weatherGrid.MouseLeftButtonDown += async (s, e) => { e.Handled = true; await FetchWeatherAsync(); };
             weatherGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             weatherGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -350,7 +350,7 @@ namespace LiteDash
             Grid.SetColumn(_noteChevron, 1);
             noteHdrGrid.Children.Add(noteHdr);
             noteHdrGrid.Children.Add(_noteChevron);
-            noteHdrGrid.MouseLeftButtonUp += (s, e) =>
+            noteHdrGrid.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
                 _settings.NoteOpen = !_settings.NoteOpen;
@@ -375,7 +375,7 @@ namespace LiteDash
                 Background = System.Windows.Media.Brushes.Transparent,
                 Visibility = Visibility.Collapsed
             };
-            noteCard.MouseLeftButtonUp += (s, e) =>
+            noteCard.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
                 _noteEditor.Text = _settings.NoteText;
@@ -408,7 +408,7 @@ namespace LiteDash
             Grid.SetColumn(_timerChevron, 1);
             timerHdrGrid.Children.Add(timerHdr);
             timerHdrGrid.Children.Add(_timerChevron);
-            timerHdrGrid.MouseLeftButtonUp += (s, e) =>
+            timerHdrGrid.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
                 _settings.TimerOpen = !_settings.TimerOpen;
@@ -435,11 +435,11 @@ namespace LiteDash
 
             var btnRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 10) };
             _btnStart = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "Start", Margin = new Thickness(0, 0, 12, 0), Cursor = System.Windows.Input.Cursors.Hand };
-            _btnStart.MouseLeftButtonUp += (s, e) => { e.Handled = true; _timerRunning = !_timerRunning; UpdateTimerUI(); };
+            _btnStart.MouseLeftButtonDown += (s, e) => { e.Handled = true; _timerRunning = !_timerRunning; UpdateTimerUI(); };
             var btnPlus = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "+1m", Margin = new Thickness(0, 0, 12, 0), Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
-            btnPlus.MouseLeftButtonUp += (s, e) => { e.Handled = true; _timerRunning = false; _timerSeconds += 60; _timerTotal = _timerSeconds; UpdateTimerUI(); };
+            btnPlus.MouseLeftButtonDown += (s, e) => { e.Handled = true; _timerRunning = false; _timerSeconds += 60; _timerTotal = _timerSeconds; UpdateTimerUI(); };
             var btnReset = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "Reset", Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
-            btnReset.MouseLeftButtonUp += (s, e) => { e.Handled = true; _timerRunning = false; _timerSeconds = _timerTotal; UpdateTimerUI(); };
+            btnReset.MouseLeftButtonDown += (s, e) => { e.Handled = true; _timerRunning = false; _timerSeconds = _timerTotal; UpdateTimerUI(); };
             btnRow.Children.Add(_btnStart);
             btnRow.Children.Add(btnPlus);
             btnRow.Children.Add(btnReset);
@@ -477,7 +477,7 @@ namespace LiteDash
                 Background = System.Windows.Media.Brushes.Transparent,
                 Visibility = Visibility.Collapsed
             };
-            box.MouseLeftButtonUp += (s, e) =>
+            box.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
                 ed.Text = disp.Text;
