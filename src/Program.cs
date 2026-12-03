@@ -185,10 +185,12 @@ namespace LiteDash
         private TextBlock _hrDisplay, _minDisplay, _secDisplay;
         private System.Windows.Controls.TextBox _hrEditor, _minEditor, _secEditor;
         private TextBlock _btnStart;
+        private Border _boostPill;
         private TextBlock _boostBtn;
+        private bool _isCleaning = false;
         private System.Windows.Shapes.Path _appsChevron;
         private Border _appsContentWrap;
-        private WrapPanel _appsWrap;
+        private System.Windows.Controls.Primitives.UniformGrid _appsGrid;
 
         private int _timerSeconds = 300;
         private int _timerTotal = 300;
@@ -404,17 +406,30 @@ namespace LiteDash
             root.Children.Add(weatherGrid);
             root.Children.Add(MakeDivider());
 
-            // 3. System Vitals (3 mini tiles) + Boost Storage
+            // 3. System Vitals (3 mini tiles) + Clean Temp pill
             var vitalsHdrGrid = new Grid { Margin = new Thickness(0, 14, 0, 10) };
             vitalsHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             vitalsHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var vitalsHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Text = "VITALS", VerticalAlignment = VerticalAlignment.Center, Tag = "hdr" };
-            _boostBtn = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Text = "Clean Temp", Cursor = System.Windows.Input.Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Clean temporary files to boost free storage" };
-            _boostBtn.MouseLeftButtonDown += async (s, e) => { e.Handled = true; Focus(); await CleanTempAsync(); };
+            _boostPill = new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8, 3, 8, 3),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "Clear temporary files to free disk space",
+                Tag = "tile"
+            };
+            _boostBtn = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Text = "Boost Storage" };
+            _boostPill.Child = _boostBtn;
+            _boostPill.MouseEnter += (s, e) => { _boostPill.Opacity = 0.8; };
+            _boostPill.MouseLeave += (s, e) => { _boostPill.Opacity = 1.0; };
+            _boostPill.MouseLeftButtonDown += async (s, e) => { e.Handled = true; Focus(); await CleanTempAsync(); };
             Grid.SetColumn(vitalsHdr, 0);
-            Grid.SetColumn(_boostBtn, 1);
+            Grid.SetColumn(_boostPill, 1);
             vitalsHdrGrid.Children.Add(vitalsHdr);
-            vitalsHdrGrid.Children.Add(_boostBtn);
+            vitalsHdrGrid.Children.Add(_boostPill);
             root.Children.Add(vitalsHdrGrid);
 
             var vitalsGrid = new Grid { Margin = new Thickness(0, 0, 0, 16) };
@@ -573,8 +588,8 @@ namespace LiteDash
             };
             root.Children.Add(appsHdrGrid);
 
-            _appsWrap = new WrapPanel { Orientation = Orientation.Horizontal };
-            _appsContentWrap = new Border { Height = _settings.AppsOpen ? GetAppsTargetHeight() : 0, ClipToBounds = true, Margin = new Thickness(0, 10, 0, 0), Child = _appsWrap };
+            _appsGrid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4 };
+            _appsContentWrap = new Border { Height = _settings.AppsOpen ? GetAppsTargetHeight() : 0, ClipToBounds = true, Margin = new Thickness(0, 10, 0, 0), Child = _appsGrid };
             RebuildAppsUI();
             root.Children.Add(_appsContentWrap);
 
@@ -666,7 +681,10 @@ namespace LiteDash
             _setDragBox.IsChecked = _settings.Draggable;
             _setStartupBox.IsChecked = IsStartupEnabled();
             _mainRoot.Visibility = Visibility.Collapsed;
+            _settingsRoot.Opacity = 0;
             _settingsRoot.Visibility = Visibility.Visible;
+            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            _settingsRoot.BeginAnimation(UIElement.OpacityProperty, fade);
         }
 
         private async Task SaveSettingsViewAsync()
@@ -679,7 +697,10 @@ namespace LiteDash
 
             string newLoc = (_setLocBox.Text ?? "").Trim();
             _settingsRoot.Visibility = Visibility.Collapsed;
+            _mainRoot.Opacity = 0;
             _mainRoot.Visibility = Visibility.Visible;
+            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            _mainRoot.BeginAnimation(UIElement.OpacityProperty, fade);
             Keyboard.ClearFocus();
             Focus();
             SaveSettings();
@@ -1029,37 +1050,68 @@ namespace LiteDash
         private double GetAppsTargetHeight()
         {
             int count = (_settings.Apps != null ? _settings.Apps.Count : 0) + 1;
-            int rows = Math.Max(1, (int)Math.Ceiling(count / 3.0));
-            return Math.Min(140, rows * 34 + 4);
+            int rows = Math.Max(1, (int)Math.Ceiling(count / 4.0));
+            return Math.Min(196, rows * 62);
+        }
+
+        private static System.Windows.Media.ImageSource ExtractAppIcon(string filePath)
+        {
+            try
+            {
+                if (File.Exists(filePath))
+                {
+                    using (var ico = System.Drawing.Icon.ExtractAssociatedIcon(filePath))
+                    {
+                        if (ico != null)
+                        {
+                            return Imaging.CreateBitmapSourceFromHIcon(ico.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromWidthAndHeight(32, 32));
+                        }
+                    }
+                }
+            }
+            catch { }
+            return null;
         }
 
         private void RebuildAppsUI()
         {
-            _appsWrap.Children.Clear();
+            _appsGrid.Children.Clear();
             if (_settings.Apps == null) _settings.Apps = new List<AppShortcut>();
 
             for (int i = 0; i < _settings.Apps.Count; i++)
             {
                 var appItem = _settings.Apps[i];
                 int idx = i;
-                var pill = new Border
+                var tile = new Border
                 {
-                    CornerRadius = new CornerRadius(8),
+                    CornerRadius = new CornerRadius(10),
                     BorderThickness = new Thickness(1),
-                    Padding = new Thickness(9, 5, 9, 5),
-                    Margin = new Thickness(0, 0, 6, 6),
+                    Padding = new Thickness(4, 7, 4, 6),
+                    Margin = new Thickness(3),
                     Cursor = System.Windows.Input.Cursors.Hand,
-                    ToolTip = appItem.Path + "\n(Right-click to remove)",
+                    ToolTip = appItem.Name + "\n(Right-click to remove)",
                     Tag = "tile"
                 };
-                var lbl = new TextBlock { FontFamily = _uiFont, FontSize = 10.5, FontWeight = FontWeights.Medium, Text = appItem.Name, Tag = "fgSoft" };
-                pill.Child = lbl;
-                pill.MouseLeftButtonDown += (s, e) =>
+                var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+                var src = ExtractAppIcon(appItem.Path);
+                if (src != null)
+                {
+                    stack.Children.Add(new System.Windows.Controls.Image { Source = src, Width = 22, Height = 22, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 4) });
+                }
+                else
+                {
+                    stack.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 13, FontWeight = FontWeights.Bold, Text = appItem.Name.Length > 0 ? appItem.Name.Substring(0, 1).ToUpperInvariant() : "A", HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 4), Tag = "fgSoft" });
+                }
+                stack.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 9, FontWeight = FontWeights.Medium, Text = appItem.Name, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, Tag = "fgSoft" });
+                tile.Child = stack;
+                tile.MouseEnter += (s, e) => { tile.Opacity = 0.82; };
+                tile.MouseLeave += (s, e) => { tile.Opacity = 1.0; };
+                tile.MouseLeftButtonDown += (s, e) =>
                 {
                     e.Handled = true;
                     try { Process.Start(new ProcessStartInfo(appItem.Path) { UseShellExecute = true }); } catch { }
                 };
-                pill.MouseRightButtonUp += (s, e) =>
+                tile.MouseRightButtonUp += (s, e) =>
                 {
                     e.Handled = true;
                     _settings.Apps.RemoveAt(idx);
@@ -1068,21 +1120,26 @@ namespace LiteDash
                     ApplyTheme();
                     if (_settings.AppsOpen) AnimateSection(_appsContentWrap, GetAppsTargetHeight());
                 };
-                _appsWrap.Children.Add(pill);
+                _appsGrid.Children.Add(tile);
             }
 
-            var addPill = new Border
+            var addTile = new Border
             {
-                CornerRadius = new CornerRadius(8),
+                CornerRadius = new CornerRadius(10),
                 BorderThickness = new Thickness(1),
-                Padding = new Thickness(9, 5, 9, 5),
-                Margin = new Thickness(0, 0, 6, 6),
+                Padding = new Thickness(4, 7, 4, 6),
+                Margin = new Thickness(3),
                 Cursor = System.Windows.Input.Cursors.Hand,
-                ToolTip = "Add app shortcut",
+                ToolTip = "Add go-to app",
                 Tag = "tile"
             };
-            addPill.Child = new TextBlock { FontFamily = _uiFont, FontSize = 10.5, FontWeight = FontWeights.SemiBold, Text = "+ Add", Tag = "dim" };
-            addPill.MouseLeftButtonDown += (s, e) =>
+            var addStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            addStack.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 15, FontWeight = FontWeights.Normal, Text = "+", HorizontalAlignment = HorizontalAlignment.Center, Tag = "dim" });
+            addStack.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 9, FontWeight = FontWeights.Medium, Text = "Add", HorizontalAlignment = HorizontalAlignment.Center, Tag = "dim" });
+            addTile.Child = addStack;
+            addTile.MouseEnter += (s, e) => { addTile.Opacity = 0.82; };
+            addTile.MouseLeave += (s, e) => { addTile.Opacity = 1.0; };
+            addTile.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
                 var dlg = new Microsoft.Win32.OpenFileDialog
@@ -1094,7 +1151,7 @@ namespace LiteDash
                 if (dlg.ShowDialog() == true)
                 {
                     string name = System.IO.Path.GetFileNameWithoutExtension(dlg.FileName);
-                    if (name.Length > 14) name = name.Substring(0, 14);
+                    if (name.Length > 10) name = name.Substring(0, 10);
                     _settings.Apps.Add(new AppShortcut { Name = name, Path = dlg.FileName });
                     SaveSettings();
                     RebuildAppsUI();
@@ -1102,11 +1159,13 @@ namespace LiteDash
                     if (_settings.AppsOpen) AnimateSection(_appsContentWrap, GetAppsTargetHeight());
                 }
             };
-            _appsWrap.Children.Add(addPill);
+            _appsGrid.Children.Add(addTile);
         }
 
         private async Task CleanTempAsync()
         {
+            if (_isCleaning) return;
+            _isCleaning = true;
             _boostBtn.Text = "Cleaning...";
             long freedBytes = await Task.Run(() =>
             {
@@ -1136,10 +1195,11 @@ namespace LiteDash
             });
 
             double mb = freedBytes / (1024.0 * 1024.0);
-            _boostBtn.Text = mb >= 1.0 ? string.Format("+{0:0.#} MB freed", mb) : "Cleaned";
+            _boostBtn.Text = mb >= 1.0 ? string.Format("+{0:0.#} MB", mb) : "Done";
             UpdateVitals();
-            await Task.Delay(3000);
-            _boostBtn.Text = "Clean Temp";
+            await Task.Delay(2600);
+            _boostBtn.Text = "Boost Storage";
+            _isCleaning = false;
         }
 
         private static void ApplyTaggedBrushes(DependencyObject parent, WpfBrush fg, WpfBrush fgSoft, WpfBrush fgDim, WpfBrush div, WpfBrush tileBg, WpfBrush tileBorder, WpfBrush trackBg)
