@@ -382,6 +382,8 @@ namespace LiteDash
 
             // 2. Weather + Battery
             var weatherGrid = new Grid { Margin = new Thickness(0, 14, 0, 14), Background = hitBrush, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Click for 3-day forecast" };
+            weatherGrid.MouseEnter += (s, e) => { weatherGrid.Opacity = 0.85; };
+            weatherGrid.MouseLeave += (s, e) => { weatherGrid.Opacity = 1.0; };
             weatherGrid.MouseLeftButtonDown += async (s, e) =>
             {
                 e.Handled = true;
@@ -814,10 +816,20 @@ namespace LiteDash
 
             _settingsRoot.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Text = "NAME", Margin = new Thickness(0, 14, 0, 6), Tag = "hdr" });
             _setNameBox = MakeSettingsInput();
+            _setNameBox.KeyDown += async (s, e) =>
+            {
+                if (e.Key == Key.Enter) { e.Handled = true; await SaveSettingsViewAsync(); }
+                else if (e.Key == Key.Escape) { e.Handled = true; CancelSettingsView(); }
+            };
             _settingsRoot.Children.Add(WrapSettingsInput(_setNameBox));
 
             _settingsRoot.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Text = "CITY OR POSTAL CODE", Margin = new Thickness(0, 14, 0, 6), Tag = "hdr" });
             _setLocBox = MakeSettingsInput();
+            _setLocBox.KeyDown += async (s, e) =>
+            {
+                if (e.Key == Key.Enter) { e.Handled = true; await SaveSettingsViewAsync(); }
+                else if (e.Key == Key.Escape) { e.Handled = true; CancelSettingsView(); }
+            };
             _settingsRoot.Children.Add(WrapSettingsInput(_setLocBox));
 
             _set24hBox = new CheckBox { Content = "24-hour clock", FontFamily = _uiFont, FontSize = 12, Margin = new Thickness(0, 14, 0, 6), Tag = "fgCheck" };
@@ -895,6 +907,15 @@ namespace LiteDash
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             view.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
             tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+        }
+
+        private void CancelSettingsView()
+        {
+            _settingsRoot.Visibility = Visibility.Collapsed;
+            _mainRoot.Visibility = Visibility.Visible;
+            AnimateViewIn(_mainRoot);
+            Keyboard.ClearFocus();
+            Focus();
         }
 
         private void OpenSettingsView()
@@ -1530,8 +1551,12 @@ namespace LiteDash
         {
             if (_isCleaning) return;
             _isCleaning = true;
+            _boostBtn.Foreground = new SolidColorBrush(_panelAcc);
             _boostBtn.Text = "Cleaning...";
             _ssdLblText.Text = "CLEANING...";
+            _ssdTile.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(180, _panelAcc.R, _panelAcc.G, _panelAcc.B));
+            AnimateBar(_ssdBar, 56.0);
+
             long freedBytes = await Task.Run(() =>
             {
                 long freed = 0;
@@ -1560,12 +1585,19 @@ namespace LiteDash
             });
 
             double mb = freedBytes / (1024.0 * 1024.0);
-            _boostBtn.Text = mb >= 1.0 ? string.Format("+{0:0.#} MB", mb) : "Cleaned";
+            _boostBtn.Opacity = 0;
+            _boostBtn.Text = mb >= 1.0 ? string.Format("✦ +{0:0.#} MB", mb) : "✦ All clean";
+            _boostBtn.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
             _ssdLblText.Text = mb >= 1.0 ? string.Format("+{0:0.#} MB", mb) : "CLEANED";
             UpdateVitals();
-            await Task.Delay(2600);
+            await Task.Delay(2800);
+            _boostBtn.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, 0.4, TimeSpan.FromMilliseconds(150)));
+            await Task.Delay(150);
             _boostBtn.Text = "Clean";
+            _boostBtn.Foreground = new SolidColorBrush(WpfColor.FromArgb(150, _panelFg.R, _panelFg.G, _panelFg.B));
+            _boostBtn.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.4, 1, TimeSpan.FromMilliseconds(180)));
             _ssdLblText.Text = "DISK C:";
+            _ssdTile.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(26, _panelFg.R, _panelFg.G, _panelFg.B));
             _isCleaning = false;
         }
 
