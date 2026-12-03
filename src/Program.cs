@@ -401,7 +401,7 @@ namespace LiteDash
                 e.Handled = true;
                 Focus();
                 _forecastOpen = !_forecastOpen;
-                AnimateSection(_forecastWrap, _forecastOpen ? 70 : 0, _forecastOpen);
+                AnimateSection(_forecastWrap, _forecastOpen ? 88 : 0, _forecastOpen);
                 await FetchWeatherAsync();
             };
             weatherGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -436,11 +436,9 @@ namespace LiteDash
             root.Children.Add(weatherGrid);
 
             _forecastGrid = new Grid { Margin = new Thickness(0, 2, 0, 12) };
-            for (int i = 0; i < 3; i++)
-            {
-                _forecastGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                if (i < 2) _forecastGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
-            }
+            _forecastGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _forecastGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _forecastGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             _forecastWrap = new Border { Height = 0, Opacity = 0, ClipToBounds = true, Child = _forecastGrid };
             root.Children.Add(_forecastWrap);
 
@@ -1799,32 +1797,76 @@ namespace LiteDash
                         if (days != null && highs != null && lows != null && codes != null && days.Count >= 4)
                         {
                             _forecastGrid.Children.Clear();
+                            int minAll = 999, maxAll = -999;
+                            for (int d = 1; d <= 3; d++)
+                            {
+                                int hi0 = (int)Math.Round(Convert.ToDouble(highs[d]));
+                                int lo0 = (int)Math.Round(Convert.ToDouble(lows[d]));
+                                if (lo0 < minAll) minAll = lo0;
+                                if (hi0 > maxAll) maxAll = hi0;
+                            }
+                            double span = Math.Max(1.0, maxAll - minAll);
+
                             for (int d = 1; d <= 3; d++)
                             {
                                 DateTime dt;
-                                string dayName = DateTime.TryParse(Convert.ToString(days[d]), out dt) ? dt.ToString("ddd").ToUpperInvariant() : ("D" + d);
+                                string dayName = DateTime.TryParse(Convert.ToString(days[d]), out dt) ? dt.ToString("ddd") : ("Day " + d);
                                 int hi = (int)Math.Round(Convert.ToDouble(highs[d]));
                                 int lo = (int)Math.Round(Convert.ToDouble(lows[d]));
                                 int wCode = Convert.ToInt32(codes[d]);
-                                var card = new Border { Padding = new Thickness(4, 6, 4, 6) };
-                                card.Background = System.Windows.Media.Brushes.Transparent;
-                                var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-                                sp.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 8, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, Text = dayName, Tag = "hdr" });
-                                sp.Children.Add(new System.Windows.Shapes.Path
+
+                                var row = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+                                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(42) });
+                                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
+                                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+                                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+
+                                var dayTb = new TextBlock { FontFamily = _uiFont, FontSize = 11, FontWeight = FontWeights.SemiBold, Text = dayName, VerticalAlignment = VerticalAlignment.Center, Tag = "fgSoft" };
+                                var iconPath = new System.Windows.Shapes.Path
                                 {
-                                    Width = 15,
-                                    Height = 14,
+                                    Width = 14,
+                                    Height = 13,
                                     Stretch = Stretch.Uniform,
                                     StrokeThickness = 1.4,
-                                    HorizontalAlignment = HorizontalAlignment.Center,
-                                    Margin = new Thickness(0, 4, 0, 3),
-                                    Data = Geometry.Parse(WeatherIconPath(wCode)),
-                                    Tag = "accStroke"
-                                });
-                                sp.Children.Add(new TextBlock { FontFamily = _monoFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Text = string.Format("{0}° / {1}°", hi, lo), Tag = "fgSoft" });
-                                card.Child = sp;
-                                Grid.SetColumn(card, (d - 1) * 2);
-                                _forecastGrid.Children.Add(card);
+                                    HorizontalAlignment = HorizontalAlignment.Left,
+                                    VerticalAlignment = VerticalAlignment.Center,
+                                    Stroke = WeatherIconBrush(wCode),
+                                    Data = Geometry.Parse(WeatherIconPath(wCode))
+                                };
+                                var loTb = new TextBlock { FontFamily = _monoFont, FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Text = lo + "°", Tag = "dim" };
+
+                                double barTotal = 72.0;
+                                double leftOffset = Math.Max(0, (lo - minAll) / span * barTotal);
+                                double fillW = Math.Max(14, (hi - lo) / span * barTotal);
+                                if (leftOffset + fillW > barTotal) leftOffset = Math.Max(0, barTotal - fillW);
+                                var rangeTrack = new Border { Height = 4, CornerRadius = new CornerRadius(2), VerticalAlignment = VerticalAlignment.Center, Tag = "track" };
+                                var rangeFill = new Border
+                                {
+                                    Height = 4,
+                                    Width = fillW,
+                                    CornerRadius = new CornerRadius(2),
+                                    HorizontalAlignment = HorizontalAlignment.Left,
+                                    Margin = new Thickness(leftOffset, 0, 0, 0),
+                                    Background = new LinearGradientBrush(WpfColor.FromRgb(96, 165, 250), WpfColor.FromRgb(251, 191, 36), 0)
+                                };
+                                rangeTrack.Child = rangeFill;
+
+                                var hiTb = new TextBlock { FontFamily = _monoFont, FontSize = 10.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Text = hi + "°", Tag = "fgSoft" };
+
+                                Grid.SetColumn(dayTb, 0);
+                                Grid.SetColumn(iconPath, 1);
+                                Grid.SetColumn(loTb, 2);
+                                Grid.SetColumn(rangeTrack, 3);
+                                Grid.SetColumn(hiTb, 4);
+                                row.Children.Add(dayTb);
+                                row.Children.Add(iconPath);
+                                row.Children.Add(loTb);
+                                row.Children.Add(rangeTrack);
+                                row.Children.Add(hiTb);
+
+                                Grid.SetRow(row, d - 1);
+                                _forecastGrid.Children.Add(row);
                             }
                             ApplyTheme();
                         }
@@ -1832,6 +1874,14 @@ namespace LiteDash
                 }
             }
             catch { }
+        }
+
+        private static WpfBrush WeatherIconBrush(int code)
+        {
+            if (code <= 1) return new SolidColorBrush(WpfColor.FromRgb(251, 191, 36));
+            if (code >= 95) return new SolidColorBrush(WpfColor.FromRgb(250, 204, 21));
+            if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return new SolidColorBrush(WpfColor.FromRgb(96, 165, 250));
+            return new SolidColorBrush(WpfColor.FromRgb(203, 213, 225));
         }
 
         private static string WeatherIconPath(int code)
