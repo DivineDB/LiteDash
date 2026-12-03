@@ -12,6 +12,10 @@
   <img src="assets/preview-dark.jpg" alt="LiteDash" width="100%" />
 </p>
 
+<p align="center">
+  <img src="assets/preview-red.jpg" alt="LiteDash" width="100%" />
+</p>
+
 A lightweight, wallpaper-adaptive desktop sidebar widget for Windows 10/11 — built as a single standalone `.exe` (**98 KB**) with zero external runtime dependencies.
 
 ## Features
