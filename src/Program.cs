@@ -846,7 +846,7 @@ namespace LiteDash
             _setNameBox = MakeSettingsInput();
             _settingsRoot.Children.Add(WrapSettingsInput(_setNameBox));
 
-            _settingsRoot.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Text = "CITY OR PINCODE", Margin = new Thickness(0, 14, 0, 6), Tag = "hdr" });
+            _settingsRoot.Children.Add(new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Text = "CITY OR POSTAL CODE", Margin = new Thickness(0, 14, 0, 6), Tag = "hdr" });
             _setLocBox = MakeSettingsInput();
             _settingsRoot.Children.Add(WrapSettingsInput(_setLocBox));
 
