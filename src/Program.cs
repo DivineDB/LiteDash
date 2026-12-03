@@ -1581,31 +1581,41 @@ namespace LiteDash
                 return freed;
             });
 
-            string[] frames = new[] { "✦ Sweeping.", "✦ Sweeping..", "✦ Zapping...", "✦ Tidying..." };
-            for (int step = 0; step < 4; step++)
+            var pulse = new DoubleAnimation(1.0, 0.45, TimeSpan.FromMilliseconds(420))
             {
-                _boostBtn.Text = frames[step];
-                _ssdLblText.Text = step < 2 ? "SWEEPING" : "TIDYING";
-                AnimateBar(_ssdBar, 14.0 + ((step + 1) * 10.5));
-                await Task.Delay(230);
-            }
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+            };
+            _boostBtn.Text = "✦ Boosting...";
+            _boostBtn.BeginAnimation(UIElement.OpacityProperty, pulse);
+            _ssdLblText.Text = "BOOSTING";
+            _ssdBar.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(2, 56, TimeSpan.FromMilliseconds(1200))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
+            });
 
+            await Task.Delay(1300);
             long freedBytes = await cleanTask;
             double mb = freedBytes / (1024.0 * 1024.0);
-            _boostBtn.Text = mb >= 1.0 ? string.Format("✦ +{0:0.#} MB!", mb) : "✦ Spotless!";
-            var popScale = new ScaleTransform(0.86, 0.86);
-            _boostBtn.RenderTransform = popScale;
-            var popEase = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.5 };
-            popScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.86, 1.0, TimeSpan.FromMilliseconds(260)) { EasingFunction = popEase });
-            popScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.86, 1.0, TimeSpan.FromMilliseconds(260)) { EasingFunction = popEase });
-            _ssdLblText.Text = mb >= 1.0 ? string.Format("+{0:0.#} MB", mb) : "SPOTLESS";
+
+            _boostBtn.BeginAnimation(UIElement.OpacityProperty, null);
+            _boostBtn.Opacity = 0;
+            _boostBtn.Text = mb >= 1.0 ? string.Format("✦ +{0:0.#} MB", mb) : "✦ Optimized";
+            var tt = new TranslateTransform(0, 4);
+            _boostBtn.RenderTransform = tt;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            _boostBtn.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease });
+            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(4, 0, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease });
+            _ssdLblText.Text = mb >= 1.0 ? string.Format("+{0:0.#} MB", mb) : "DISK C:";
             UpdateVitals();
-            await Task.Delay(2400);
-            _boostBtn.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, 0.35, TimeSpan.FromMilliseconds(140)));
-            await Task.Delay(140);
+
+            await Task.Delay(2600);
+            _boostBtn.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(180)));
+            await Task.Delay(180);
             _boostBtn.Text = "✦ Boost";
             _boostBtn.Foreground = new SolidColorBrush(WpfColor.FromArgb(150, _panelFg.R, _panelFg.G, _panelFg.B));
-            _boostBtn.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(160)));
+            _boostBtn.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
             _ssdLblText.Text = "DISK C:";
             _ssdTile.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(26, _panelFg.R, _panelFg.G, _panelFg.B));
             _isCleaning = false;
