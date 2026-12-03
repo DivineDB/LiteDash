@@ -43,6 +43,7 @@ namespace LiteDash
         public bool NoteOpen = false;
         public bool TimerOpen = false;
         public bool AppsOpen = false;
+        public bool MediaOpen = false;
         public bool CompactMode = false;
         public int GlassOpacity = 85;
         public bool Use24Hour = false;
@@ -187,7 +188,9 @@ namespace LiteDash
         private StackPanel _noteDisplayStack;
         private System.Windows.Controls.TextBox _noteEditor;
         private StackPanel _bodySection;
-        private Border _mediaRow;
+        private Border _mediaSection;
+        private Border _mediaContentWrap;
+        private System.Windows.Shapes.Path _mediaChevron;
         private TextBlock _mediaTitleText;
         private Border _forecastWrap;
         private Grid _forecastGrid;
@@ -332,7 +335,7 @@ namespace LiteDash
             _shell = new Border
             {
                 CornerRadius = new CornerRadius(20),
-                BorderThickness = new Thickness(1),
+                BorderThickness = new Thickness(0),
                 Padding = new Thickness(24, 24, 24, 22)
             };
 
@@ -448,8 +451,33 @@ namespace LiteDash
             _bodySection = new StackPanel();
             _bodySection.Children.Add(MakeDivider());
 
-            // Now Playing Mini-Bar (Spotify / Browser media)
-            _mediaRow = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(0, 10, 0, 2), Visibility = Visibility.Collapsed, Tag = "tile" };
+            // Now Playing Collapsible Section (Spotify / Browser media)
+            _mediaSection = new Border { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 12, 0, 0) };
+            var mediaStack = new StackPanel();
+            var mediaHdrGrid = new Grid { Background = hitBrush, Cursor = System.Windows.Input.Cursors.Hand };
+            mediaHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            mediaHdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var mediaHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Text = "♪  NOW PLAYING", VerticalAlignment = VerticalAlignment.Center, Tag = "hdr" };
+            _mediaChevron = MakeChevron(_settings.MediaOpen);
+            Grid.SetColumn(mediaHdr, 0);
+            Grid.SetColumn(_mediaChevron, 1);
+            mediaHdrGrid.Children.Add(mediaHdr);
+            mediaHdrGrid.Children.Add(_mediaChevron);
+            mediaHdrGrid.MouseEnter += (s, e) => { mediaHdrGrid.Opacity = 0.75; };
+            mediaHdrGrid.MouseLeave += (s, e) => { mediaHdrGrid.Opacity = 1.0; };
+            mediaHdrGrid.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                Keyboard.ClearFocus();
+                Focus();
+                _settings.MediaOpen = !_settings.MediaOpen;
+                SaveSettings();
+                AnimateSection(_mediaContentWrap, _settings.MediaOpen ? 40 : 0, _settings.MediaOpen);
+                UpdateChevron(_mediaChevron, _settings.MediaOpen);
+            };
+            mediaStack.Children.Add(mediaHdrGrid);
+
+            var mediaRow = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(0, 8, 0, 0), Tag = "tile" };
             var mediaGrid = new Grid();
             mediaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             mediaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -462,8 +490,12 @@ namespace LiteDash
             Grid.SetColumn(mediaBtns, 1);
             mediaGrid.Children.Add(_mediaTitleText);
             mediaGrid.Children.Add(mediaBtns);
-            _mediaRow.Child = mediaGrid;
-            _bodySection.Children.Add(_mediaRow);
+            mediaRow.Child = mediaGrid;
+
+            _mediaContentWrap = new Border { Height = _settings.MediaOpen ? 40 : 0, Opacity = _settings.MediaOpen ? 1 : 0, ClipToBounds = true, Child = mediaRow };
+            mediaStack.Children.Add(_mediaContentWrap);
+            _mediaSection.Child = mediaStack;
+            _bodySection.Children.Add(_mediaSection);
 
             // 3. System Vitals + minimal borderless Clean action
             var vitalsHdrGrid = new Grid { Margin = new Thickness(0, 14, 0, 10) };
@@ -1324,9 +1356,9 @@ namespace LiteDash
                 if (_trayIcon != null) _trayIcon.ShowBalloonTip(4000, "LiteDash Timer", "Time is up!", System.Windows.Forms.ToolTipIcon.Info);
                 for (int i = 0; i < 3; i++)
                 {
-                    _shell.BorderBrush = new SolidColorBrush(_panelAcc);
+                    _shell.Opacity = 0.72;
                     await Task.Delay(240);
-                    ApplyTheme();
+                    _shell.Opacity = 1.0;
                     await Task.Delay(240);
                 }
             }
@@ -1394,7 +1426,7 @@ namespace LiteDash
 
         private void UpdateNowPlaying()
         {
-            if (_mediaRow == null) return;
+            if (_mediaSection == null) return;
             string found = null;
             try
             {
@@ -1428,12 +1460,12 @@ namespace LiteDash
 
             if (!string.IsNullOrEmpty(found))
             {
-                _mediaTitleText.Text = "♪  " + found;
-                _mediaRow.Visibility = Visibility.Visible;
+                _mediaTitleText.Text = found;
+                _mediaSection.Visibility = Visibility.Visible;
             }
             else
             {
-                _mediaRow.Visibility = Visibility.Collapsed;
+                _mediaSection.Visibility = Visibility.Collapsed;
             }
         }
 
@@ -1503,10 +1535,7 @@ namespace LiteDash
         {
             byte bgAlpha = (byte)Math.Round(255.0 * Math.Max(0, Math.Min(100, _settings.GlassOpacity)) / 100.0);
             _shell.Background = new SolidColorBrush(WpfColor.FromArgb(bgAlpha, _panelBg.R, _panelBg.G, _panelBg.B));
-            _shell.BorderBrush = new LinearGradientBrush(
-                WpfColor.FromArgb(130, _panelAcc.R, _panelAcc.G, _panelAcc.B),
-                WpfColor.FromArgb(30, _panelFg.R, _panelFg.G, _panelFg.B),
-                45);
+            _shell.BorderBrush = null;
             _accentLine.Background = new SolidColorBrush(_panelAcc);
 
             var fgBrush = new SolidColorBrush(_panelFg);
@@ -1555,6 +1584,7 @@ namespace LiteDash
             _noteChevron.Stroke = fgBrush;
             _timerChevron.Stroke = fgBrush;
             _appsChevron.Stroke = fgBrush;
+            if (_mediaChevron != null) _mediaChevron.Stroke = fgBrush;
             if (_opFill != null) _opFill.Background = accBrush;
             SetToggleState(_set24hToggle, _set24hToggle != null && _set24hToggle.IsChecked, false);
             SetToggleState(_setDragToggle, _setDragToggle != null && _setDragToggle.IsChecked, false);
