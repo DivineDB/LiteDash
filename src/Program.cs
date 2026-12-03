@@ -300,7 +300,7 @@ namespace LiteDash
                 Data = Geometry.Parse("M 6,4.2 A 1.8,1.8 0 1 0 6,7.8 A 1.8,1.8 0 1 0 6,4.2 M 6,0.5 L 6,2 M 6,10 L 6,11.5 M 0.5,6 L 2,6 M 10,6 L 11.5,6 M 2.1,2.1 L 3.2,3.2 M 8.8,8.8 L 9.9,9.9 M 9.9,2.1 L 8.8,3.2 M 3.2,8.8 L 2.1,9.9")
             };
             settingsBtn.Child = _settingsIcon;
-            settingsBtn.MouseLeftButtonDown += (s, e) => { e.Handled = true; Focus(); OpenSettingsView(); };
+            settingsBtn.MouseLeftButtonDown += (s, e) => { e.Handled = true; Keyboard.ClearFocus(); Focus(); OpenSettingsView(); };
             Grid.SetColumn(settingsBtn, 1);
 
             topBar.Children.Add(dateRow);
@@ -415,6 +415,9 @@ namespace LiteDash
             noteHdrGrid.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
+                CommitNote();
+                Keyboard.ClearFocus();
+                Focus();
                 _settings.NoteOpen = !_settings.NoteOpen;
                 SaveSettings();
                 AnimateSection(_noteContentWrap, _settings.NoteOpen ? 124 : 0);
@@ -474,6 +477,9 @@ namespace LiteDash
             timerHdrGrid.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
+                CommitAllTimerParts();
+                Keyboard.ClearFocus();
+                Focus();
                 _settings.TimerOpen = !_settings.TimerOpen;
                 SaveSettings();
                 AnimateSection(_timerContentWrap, _settings.TimerOpen ? 56 : 0);
@@ -498,11 +504,11 @@ namespace LiteDash
 
             var btnRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 10) };
             _btnStart = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "Start", Margin = new Thickness(0, 0, 12, 0), Cursor = System.Windows.Input.Cursors.Hand };
-            _btnStart.MouseLeftButtonDown += (s, e) => { e.Handled = true; Focus(); _timerRunning = !_timerRunning; UpdateTimerUI(); };
+            _btnStart.MouseLeftButtonDown += (s, e) => { e.Handled = true; CommitAllTimerParts(); Keyboard.ClearFocus(); Focus(); _timerRunning = !_timerRunning; UpdateTimerUI(); };
             var btnPlus = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "+1m", Margin = new Thickness(0, 0, 12, 0), Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
-            btnPlus.MouseLeftButtonDown += (s, e) => { e.Handled = true; Focus(); _timerRunning = false; _timerSeconds += 60; _timerTotal = _timerSeconds; UpdateTimerUI(); };
+            btnPlus.MouseLeftButtonDown += (s, e) => { e.Handled = true; if (_timerRunning) return; CommitAllTimerParts(); Keyboard.ClearFocus(); Focus(); _timerSeconds += 60; _timerTotal = _timerSeconds; UpdateTimerUI(); };
             var btnReset = new TextBlock { FontFamily = _uiFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Text = "Reset", Cursor = System.Windows.Input.Cursors.Hand, Tag = "fgSoft" };
-            btnReset.MouseLeftButtonDown += (s, e) => { e.Handled = true; Focus(); _timerRunning = false; _timerSeconds = _timerTotal; UpdateTimerUI(); };
+            btnReset.MouseLeftButtonDown += (s, e) => { e.Handled = true; CommitAllTimerParts(); Keyboard.ClearFocus(); Focus(); _timerRunning = false; _timerSeconds = _timerTotal; UpdateTimerUI(); };
             btnRow.Children.Add(_btnStart);
             btnRow.Children.Add(btnPlus);
             btnRow.Children.Add(btnReset);
@@ -613,6 +619,8 @@ namespace LiteDash
             string newLoc = (_setLocBox.Text ?? "").Trim();
             _settingsRoot.Visibility = Visibility.Collapsed;
             _mainRoot.Visibility = Visibility.Visible;
+            Keyboard.ClearFocus();
+            Focus();
             SaveSettings();
             OnSecondTick();
 
@@ -643,6 +651,7 @@ namespace LiteDash
             box.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
+                if (_timerRunning) return;
                 ed.Text = disp.Text;
                 disp.Visibility = Visibility.Collapsed;
                 ed.Visibility = Visibility.Visible;
@@ -653,8 +662,8 @@ namespace LiteDash
             ed.LostFocus += (s, e) => CommitTimerPart(part, disp, ed);
             ed.KeyDown += (s, e) =>
             {
-                if (e.Key == Key.Enter) { e.Handled = true; CommitTimerPart(part, disp, ed); }
-                else if (e.Key == Key.Escape) { ed.Visibility = Visibility.Collapsed; disp.Visibility = Visibility.Visible; }
+                if (e.Key == Key.Enter) { e.Handled = true; CommitTimerPart(part, disp, ed); Keyboard.ClearFocus(); Focus(); }
+                else if (e.Key == Key.Escape) { ed.Visibility = Visibility.Collapsed; disp.Visibility = Visibility.Visible; Keyboard.ClearFocus(); Focus(); }
             };
             box.Children.Add(disp);
             box.Children.Add(ed);
@@ -682,7 +691,15 @@ namespace LiteDash
             UpdateNoteDisplay();
             _noteEditor.Visibility = Visibility.Collapsed;
             _noteDisplay.Visibility = Visibility.Visible;
+            Keyboard.ClearFocus();
             SaveSettings();
+        }
+
+        private void CommitAllTimerParts()
+        {
+            CommitTimerPart("h", _hrDisplay, _hrEditor);
+            CommitTimerPart("m", _minDisplay, _minEditor);
+            CommitTimerPart("s", _secDisplay, _secEditor);
         }
 
         private void CommitTimerPart(string part, TextBlock disp, System.Windows.Controls.TextBox ed)
@@ -697,12 +714,17 @@ namespace LiteDash
                 if (part == "h") h = Math.Min(23, val);
                 else if (part == "m") m = Math.Min(59, val);
                 else if (part == "s") s = Math.Min(59, val);
-                _timerRunning = false;
-                _timerSeconds = Math.Max(1, h * 3600 + m * 60 + s);
-                _timerTotal = _timerSeconds;
+                int total = h * 3600 + m * 60 + s;
+                if (total > 0)
+                {
+                    _timerRunning = false;
+                    _timerSeconds = total;
+                    _timerTotal = total;
+                }
             }
             ed.Visibility = Visibility.Collapsed;
             disp.Visibility = Visibility.Visible;
+            Keyboard.ClearFocus();
             UpdateTimerUI();
         }
 
@@ -782,6 +804,10 @@ namespace LiteDash
             _minDisplay.Text = m.ToString("D2");
             _secDisplay.Text = s.ToString("D2");
             _btnStart.Text = _timerRunning ? "Pause" : "Start";
+            var segCursor = _timerRunning ? System.Windows.Input.Cursors.Arrow : System.Windows.Input.Cursors.IBeam;
+            if (_hrDisplay.Parent is FrameworkElement) ((FrameworkElement)_hrDisplay.Parent).Cursor = segCursor;
+            if (_minDisplay.Parent is FrameworkElement) ((FrameworkElement)_minDisplay.Parent).Cursor = segCursor;
+            if (_secDisplay.Parent is FrameworkElement) ((FrameworkElement)_secDisplay.Parent).Cursor = segCursor;
         }
 
         private void UpdateVitals()
@@ -1080,6 +1106,7 @@ namespace LiteDash
                 SaveSettings();
             });
             menu.Items.Add("Exit", null, (s, e) => { _trayIcon.Visible = false; System.Windows.Application.Current.Shutdown(); });
+            Closed += (s, e) => { if (_trayIcon != null) { _trayIcon.Visible = false; _trayIcon.Dispose(); } };
             _trayIcon.ContextMenuStrip = menu;
         }
 
