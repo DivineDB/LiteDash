@@ -4,11 +4,11 @@
 
 <h1 align="center">LiteDash</h1>
 
-| Warm Wallpaper (Collapsed) | Dark Wallpaper (Timer Expanded) |
+| Warm Wallpaper (Collapsed) | Adaptive Dark Glass (Compact) |
 | :---: | :---: |
 | ![LiteDash Warm](assets/preview-warm.jpg) | ![LiteDash Dark](assets/preview-dark.jpg) |
 
-A lightweight, wallpaper-adaptive desktop sidebar widget for Windows 10/11 — built as a single standalone `.exe` (**47.5 KB**, **~118 MB RAM**) with zero external runtime dependencies.
+A lightweight, wallpaper-adaptive desktop sidebar widget for Windows 10/11 — built as a single standalone `.exe` (**98 KB**) with zero external runtime dependencies.
 
 ## Features
 
