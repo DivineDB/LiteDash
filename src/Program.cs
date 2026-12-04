@@ -190,7 +190,7 @@ namespace LiteDash
         private Border _ssdTile;
 
         private System.Windows.Shapes.Path _noteChevron, _noteEditIcon;
-        private Border _noteContentWrap;
+        private Border _noteContentWrap, _noteEditBtn;
         private ScrollViewer _noteScroll;
         private StackPanel _noteDisplayStack;
         private System.Windows.Controls.TextBox _noteEditor;
@@ -516,7 +516,7 @@ namespace LiteDash
             var noteHdr = new TextBlock { FontFamily = _uiFont, FontSize = 9.5, FontWeight = FontWeights.Bold, Text = "NOTES", VerticalAlignment = VerticalAlignment.Center };
             noteHdr.Tag = "hdr";
 
-            var noteEditBtn = new Border { Background = hitBrush, Padding = new Thickness(6, 2, 8, 2), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Edit notes", VerticalAlignment = VerticalAlignment.Center };
+            _noteEditBtn = new Border { Background = hitBrush, Padding = new Thickness(6, 2, 8, 2), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Edit notes", VerticalAlignment = VerticalAlignment.Center, Visibility = _settings.NoteOpen ? Visibility.Visible : Visibility.Collapsed };
             _noteEditIcon = new System.Windows.Shapes.Path
             {
                 Width = 11,
@@ -526,16 +526,16 @@ namespace LiteDash
                 Tag = "accStroke",
                 Data = Geometry.Parse("M 11,2.5 L 13.5,5 L 5,13.5 L 2,14 L 2.5,11 Z M 9.5,4 L 12,6.5")
             };
-            noteEditBtn.Child = _noteEditIcon;
-            noteEditBtn.MouseEnter += (s, e) => { _noteEditIcon.Stroke = new SolidColorBrush(_panelAcc); };
-            noteEditBtn.MouseLeave += (s, e) =>
+            _noteEditBtn.Child = _noteEditIcon;
+            _noteEditBtn.MouseEnter += (s, e) => { _noteEditIcon.Stroke = new SolidColorBrush(_panelAcc); };
+            _noteEditBtn.MouseLeave += (s, e) =>
             {
                 if (_noteEditor != null && _noteEditor.Visibility == Visibility.Visible)
                     _noteEditIcon.Stroke = new SolidColorBrush(_panelAcc);
                 else
                     _noteEditIcon.Stroke = new SolidColorBrush(WpfColor.FromArgb(215, _panelFg.R, _panelFg.G, _panelFg.B));
             };
-            noteEditBtn.MouseLeftButtonDown += (s, e) =>
+            _noteEditBtn.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
                 if (_noteEditor.Visibility == Visibility.Visible)
@@ -546,10 +546,10 @@ namespace LiteDash
 
             _noteChevron = MakeChevron(_settings.NoteOpen);
             Grid.SetColumn(noteHdr, 0);
-            Grid.SetColumn(noteEditBtn, 1);
+            Grid.SetColumn(_noteEditBtn, 1);
             Grid.SetColumn(_noteChevron, 2);
             noteHdrGrid.Children.Add(noteHdr);
-            noteHdrGrid.Children.Add(noteEditBtn);
+            noteHdrGrid.Children.Add(_noteEditBtn);
             noteHdrGrid.Children.Add(_noteChevron);
             noteHdrGrid.MouseEnter += (s, e) => { noteHdrGrid.Opacity = 0.75; };
             noteHdrGrid.MouseLeave += (s, e) => { noteHdrGrid.Opacity = 1.0; };
@@ -561,6 +561,7 @@ namespace LiteDash
                 Focus();
                 _settings.NoteOpen = !_settings.NoteOpen;
                 SaveSettings();
+                if (_noteEditBtn != null) _noteEditBtn.Visibility = _settings.NoteOpen ? Visibility.Visible : Visibility.Collapsed;
                 AnimateSection(_noteContentWrap, _settings.NoteOpen ? 92 : 0, _settings.NoteOpen);
                 UpdateChevron(_noteChevron, _settings.NoteOpen);
             };
@@ -1373,6 +1374,7 @@ namespace LiteDash
             {
                 _settings.NoteOpen = true;
                 SaveSettings();
+                if (_noteEditBtn != null) _noteEditBtn.Visibility = Visibility.Visible;
                 AnimateSection(_noteContentWrap, 92, true);
                 UpdateChevron(_noteChevron, true);
             }
